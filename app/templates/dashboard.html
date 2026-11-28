@@ -620,16 +620,7 @@ document.addEventListener("DOMContentLoaded", function () {
     });
 
     // Data gunung
-    const volcanoes = [
-        {name:"Agung",region:"Bali",lat:-8.343,lon:115.508,elevation:2997},
-        {name:"Anak Krakatau",region:"Selat Sunda, Lampung",lat:-6.102,lon:105.423,elevation:157},
-        {name:"Bromo",region:"Jawa Timur",lat:-7.9425,lon:112.9530,elevation:2329},
-        {name:"Kelud",region:"Jawa Timur",lat:-7.930,lon:112.308,elevation:1731},
-        {name:"Kerinci",region:"Jambi / Sumbar",lat:-1.697,lon:101.264,elevation:3805},
-        {name:"Merapi",region:"Jateng / DIY",lat:-7.5407,lon:110.4462,elevation:2910},
-        {name:"Rinjani",region:"Nusa Tenggara Barat",lat:-8.411,lon:116.457,elevation:3726},
-        {name:"Semeru",region:"Jawa Timur",lat:-8.1080,lon:112.9220,elevation:3676}
-    ];
+    let volcanoes = [];
 
     // Inisialisasi peta
     const map = L.map("volcanoMap").setView([-5.5, 110.5], 5);
@@ -639,7 +630,7 @@ document.addEventListener("DOMContentLoaded", function () {
         maxZoom: 18
     }).addTo(map);
 
-    let selectedVolcano = volcanoes.find(v => v.name === "Anak Krakatau") || volcanoes[0];
+    let selectedVolcano = null;
     const markers = L.featureGroup().addTo(map);
 
     function simulationUrl(v) {
@@ -680,6 +671,8 @@ document.addEventListener("DOMContentLoaded", function () {
 
     function updateSelection(v, updateMap = true) {
         selectedVolcano = v;
+        $id("startSimulationBtn").classList.remove("disabled");
+        $id("startSimulationBtn").removeAttribute("aria-disabled");
         $id("selectedVolcanoName").textContent = v.name;
         $id("selectedVolcanoLocation").textContent =
             `${v.region} · ${v.elevation.toLocaleString()} m dpl`;
@@ -693,7 +686,7 @@ document.addEventListener("DOMContentLoaded", function () {
         setDms(v.lat, v.lon);
 
         document.querySelectorAll(".volcano-row").forEach(row => {
-            row.classList.toggle("table-active", row.dataset.name === v.name);
+            row.classList.toggle("table-active", v.id != null && row.dataset.id === String(v.id));
         });
 
         if (updateMap) {
@@ -702,9 +695,18 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     function selectManualCoordinates() {
-        const lat = Number($id("latitudeInput").value);
-        const lon = Number($id("longitudeInput").value);
-        const elevation = Number($id("elevationInput").value);
+        const raw = [
+            $id("latitudeInput").value,
+            $id("longitudeInput").value,
+            $id("elevationInput").value
+        ];
+
+        if (raw.some(value => !value.trim())) {
+            alert("Koordinat dan elevasi wajib diisi.");
+            return;
+        }
+
+        const [lat, lon, elevation] = raw.map(Number);
 
         if (!Number.isFinite(lat) || lat < -90 || lat > 90 ||
             !Number.isFinite(lon) || lon < -180 || lon > 180 ||
@@ -730,56 +732,126 @@ document.addEventListener("DOMContentLoaded", function () {
             `${v.name} ${v.region}`.toLowerCase().includes(query)
         );
 
-        tbody.innerHTML = filtered.map(v => `
-            <tr class="volcano-row ${selectedVolcano.name === v.name ? "table-active" : ""}"
-                data-name="${v.name}">
-                <td class="ps-3 fw-semibold">${v.name}</td>
-                <td>${v.region}</td>
-                <td>${v.lat.toFixed(3)}°</td>
-                <td>${v.lon.toFixed(3)}°</td>
-                <td class="text-end">${v.elevation.toLocaleString()} m</td>
-                <td class="text-end pe-3">
-                    <button type="button" class="btn btn-sm btn-outline-primary choose-volcano"
-                        data-name="${v.name}">Pilih</button>
-                </td>
-            </tr>
-        `).join("");
+        tbody.replaceChildren();
 
-        $id("volcanoCount").textContent = `${filtered.length} gunung`;
+        filtered.forEach(v => {
+            const row = document.createElement("tr");
 
-        tbody.querySelectorAll(".choose-volcano").forEach(button => {
-            button.addEventListener("click", () => {
-                const v = volcanoes.find(item => item.name === button.dataset.name);
-                if (v) updateSelection(v);
+            row.className = "volcano-row";
+            row.dataset.id = String(v.id);
+
+            row.classList.toggle(
+                "table-active",
+                selectedVolcano?.id === v.id
+            );
+
+            const values = [
+                v.name,
+                v.region,
+                `${v.lat.toFixed(3)}°`,
+                `${v.lon.toFixed(3)}°`,
+                `${v.elevation.toLocaleString()} m`
+            ];
+
+            values.forEach((value, index) => {
+                const cell = document.createElement("td");
+
+                cell.textContent = value;
+
+                if (index === 0) {
+                    cell.className = "ps-3 fw-semibold";
+                }
+
+                if (index === 4) {
+                    cell.className = "text-end";
+                }
+
+                row.appendChild(cell);
             });
+
+            const action = document.createElement("td");
+            action.className = "text-end pe-3";
+
+            const button = document.createElement("button");
+
+            button.type = "button";
+            button.className =
+                "btn btn-sm btn-outline-primary choose-volcano";
+
+            button.textContent = "Pilih";
+
+            button.addEventListener("click", () => {
+                updateSelection(v);
+            });
+
+            action.appendChild(button);
+            row.appendChild(action);
+            tbody.appendChild(row);
         });
+
+        if (!filtered.length) {
+            const row = document.createElement("tr");
+            const cell = document.createElement("td");
+
+            cell.colSpan = 6;
+            cell.className = "text-center text-muted py-4";
+
+            cell.textContent = volcanoes.length
+                ? "Gunung tidak ditemukan."
+                : "Tidak ada data gunung. Gunakan koordinat manual.";
+
+            row.appendChild(cell);
+            tbody.appendChild(row);
+        }
+
+        $id("volcanoCount").textContent =
+            `${filtered.length} gunung`;
     }
 
     // Marker gunung
-    volcanoes.forEach((v, index) => {
-        const marker = L.marker([v.lat, v.lon]).addTo(markers);
+    function renderVolcanoMarkers() {
+        markers.clearLayers();
 
-        marker.bindPopup(`
-            <div>
-                <strong>${v.name}</strong><br>
-                <small>${v.region}</small><br>
-                <small>Lintang: ${v.lat.toFixed(4)}°</small><br>
-                <small>Bujur: ${v.lon.toFixed(4)}°</small><br>
-                <small>Elevasi: ${v.elevation.toLocaleString()} m</small><br>
-                <button type="button" class="btn btn-sm btn-primary mt-2"
-                    id="selectMarker-${index}">Pilih Gunung</button>
-            </div>
-        `);
+        volcanoes.forEach(v => {
+            const marker = L.marker([v.lat, v.lon]).addTo(markers);
 
-        marker.on("popupopen", () => {
-            const button = $id(`selectMarker-${index}`);
-            if (button) {
-                button.addEventListener("click", () => updateSelection(v));
-            }
+            const popup = document.createElement("div");
+
+            const name = document.createElement("strong");
+            name.textContent = v.name;
+
+            popup.appendChild(name);
+            popup.appendChild(document.createElement("br"));
+
+            [
+                v.region,
+                `Lintang: ${v.lat.toFixed(4)}°`,
+                `Bujur: ${v.lon.toFixed(4)}°`,
+                `Elevasi: ${v.elevation.toLocaleString()} m`
+            ].forEach(value => {
+                const line = document.createElement("small");
+
+                line.textContent = value;
+
+                popup.appendChild(line);
+                popup.appendChild(document.createElement("br"));
+            });
+
+            const button = document.createElement("button");
+
+            button.type = "button";
+            button.className = "btn btn-sm btn-primary mt-2";
+            button.textContent = "Pilih Gunung";
+
+            button.addEventListener("click", () => {
+                updateSelection(v);
+            });
+
+            popup.appendChild(button);
+
+            marker.bindPopup(popup);
         });
-
-        marker.on("click", () => updateSelection(v, false));
-    });
+    }
 
     // Klik peta untuk koordinat manual
     map.on("click", e => {
@@ -846,8 +918,107 @@ document.addEventListener("DOMContentLoaded", function () {
     });
 
     // Render awal
-    renderVolcanoTable();
-    updateSelection(selectedVolcano, false);
+    function clearVolcanoSelection(message) {
+        selectedVolcano = null;
+
+        $id("selectedVolcanoName").textContent =
+            "Belum ada lokasi";
+
+        $id("selectedVolcanoLocation").textContent = message;
+        $id("selectionSummary").textContent = message;
+
+        [
+            "latitudeInput",
+            "longitudeInput",
+            "elevationInput",
+            "latDeg",
+            "latMin",
+            "latSec",
+            "lonDeg",
+            "lonMin",
+            "lonSec"
+        ].forEach(id => {
+            $id(id).value = "";
+        });
+
+        const next = $id("startSimulationBtn");
+
+        next.removeAttribute("href");
+        next.classList.add("disabled");
+        next.setAttribute("aria-disabled", "true");
+    }
+
+    async function loadVolcanoes() {
+        clearVolcanoSelection("Memuat daftar gunung...");
+
+        try {
+            const response = await fetch("/api/volcanoes", {
+                credentials: "same-origin",
+                cache: "no-store",
+                headers: {
+                    "Accept": "application/json"
+                }
+            });
+
+            if (response.status === 401) {
+                window.location.href = "/login";
+                return;
+            }
+
+            if (!response.ok) {
+                throw new Error("Gagal memuat daftar gunung.");
+            }
+
+            const data = await response.json();
+
+            if (!Array.isArray(data)) {
+                throw new Error("Format data gunung tidak valid.");
+            }
+
+            volcanoes = data;
+
+            renderVolcanoMarkers();
+            renderVolcanoTable();
+
+            if (volcanoes.length) {
+                const initial = volcanoes.find(
+                    v => v.name === "Anak Krakatau"
+                ) || volcanoes[0];
+
+                updateSelection(initial, false);
+            } else {
+                clearVolcanoSelection(
+                    "Tidak ada data gunung. Gunakan koordinat manual."
+                );
+            }
+
+        } catch (error) {
+            volcanoes = [];
+
+            renderVolcanoMarkers();
+            renderVolcanoTable();
+
+            clearVolcanoSelection(
+                "Gagal memuat data gunung. Muat ulang halaman atau gunakan koordinat manual."
+            );
+
+            console.error(error);
+        }
+    }
+
+    $id("startSimulationBtn").addEventListener("click", event => {
+        if (!selectedVolcano) {
+            event.preventDefault();
+        }
+    });
+
+    loadVolcanoes();
+
+    window.addEventListener("pageshow", event => {
+        if (event.persisted) {
+            loadVolcanoes();
+        }
+    });
 
     setTimeout(() => map.invalidateSize(), 150);
 });

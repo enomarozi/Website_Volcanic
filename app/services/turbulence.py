@@ -52,27 +52,6 @@ class TurbulenceService:
 
         return np.gradient(values, z)
 
-    def calculate_stability(self, potential_temperature, altitude):
-        theta = np.asarray(potential_temperature, dtype=float)
-        grad = self.vertical_gradient(theta, altitude)
-
-        n2 = np.maximum(
-            self.gravity / np.maximum(theta, 1e-12) * grad,
-            0.0
-        )
-
-        return {
-            "dtheta_dz": grad,
-            "n_squared": n2,
-            "n": np.sqrt(n2)
-        }
-
-    def coriolis_parameter(self, latitude):
-        return (
-            2 * 7.2921159e-5
-            * math.sin(math.radians(float(latitude)))
-        )
-
     def mixing_height(
         self,
         ventilation_rate=None,
@@ -157,6 +136,3 @@ class TurbulenceService:
         return float(
             decay * previous + noise * rng.normal()
         )
-
-    def turbulent_displacement(self, fluctuation_velocity, dt):
-        return float(fluctuation_velocity) * float(dt)

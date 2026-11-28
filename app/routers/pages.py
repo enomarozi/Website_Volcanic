@@ -214,6 +214,14 @@ BACKEND_VEI = 3
 BACKEND_PARTICLE_DENSITY = 2500.0
 BACKEND_MER_METHOD = "degruyter"
 
+BACKEND_VENTILATION_RATE = 4000.0
+BACKEND_MEAN_PBL_WIND = 7.018
+BACKEND_CONVECTIVE_VELOCITY = 2.0
+BACKEND_TIMESTEP_FACTOR = 1.0
+
+BACKEND_SCAVENGING_A = 8.4e-5
+BACKEND_SCAVENGING_B = 0.79
+
 terrain_service = TerrainService()
 
 landcover_service = LandCoverService(
@@ -480,9 +488,17 @@ def build_result_display(result, config, dataset, info):
     peak_loading = (
         max(column_values) if column_values else None
     )
+    footprint_km2 = float(
+        spatial.get("footprint_km2") or 0.0
+    )
+
+    footprint_m2 = footprint_km2 * 1e6
+
     mean_loading = (
-        sum(column_values) / len(column_values)
-        if column_values else None
+        airborne / footprint_m2
+        if math.isfinite(footprint_m2)
+        and footprint_m2 > 0.0
+        else None
     )
 
     effective_timestep = float(
@@ -672,7 +688,486 @@ async def dashboard(
         }
     )
 
+def load_history_configuration(simulation):
+    import math
+    from datetime import datetime, timezone
 
+    derived_fields = {
+        "start_elapsed_seconds",
+        "grid_size",
+        "vertical_resolution",
+        "timestep",
+        "timestep_source",
+        "turbulence",
+        "release_altitude",
+        "dem_elevation",
+        "altitude_correction"
+    }
+
+    schema_fields = set(SimulationConfig.model_fields)
+    required_fields = schema_fields | derived_fields
+
+    required_payload_fields = {
+        "schema_version",
+        "simulation_id",
+        "meteorology_dataset_id",
+        "config"
+    }
+
+    integer_fields = {
+        "time_index",
+        "vei",
+        "total_particles"
+    }
+
+    string_fields = {
+        "start_time",
+        "mer_method",
+        "precipitation_source"
+    }
+
+    numeric_fields = (
+        schema_fields
+        - integer_fields
+        - string_fields
+        - {"precipitation_rate"}
+    )
+
+    database_fields = {
+        "latitude",
+        "longitude",
+        "altitude",
+        "eruption_height",
+        "eruption_duration",
+        "duration",
+        "timestep",
+        "time_index",
+        "start_time",
+        "precipitation",
+        "total_particles",
+        "particle_density",
+        "grid_resolution",
+        "domain_radius",
+        "mer_method",
+        "vei"
+    }
+
+    def reject_constant(value):
+        raise ValueError(
+            f"Invalid JSON constant: {value}"
+        )
+
+    def reject_duplicates(pairs):
+        output = {}
+
+        for key, value in pairs:
+            if key in output:
+                raise ValueError(
+                    f"Duplicate JSON key: {key}"
+                )
+
+            output[key] = value
+
+        return output
+
+    def is_numeric(value):
+        return (
+            type(value) in (int, float)
+            and math.isfinite(value)
+        )
+
+    def require_numeric(field, value):
+        if not is_numeric(value):
+            raise ValueError(
+                f"Invalid numeric parameter: {field}"
+            )
+
+    def require_positive(field, value):
+        require_numeric(field, value)
+
+        if value <= 0:
+            raise ValueError(
+                f"Nonpositive parameter: {field}"
+            )
+
+    def require_nonnegative(field, value):
+        require_numeric(field, value)
+
+        if value < 0:
+            raise ValueError(
+                f"Negative parameter: {field}"
+            )
+
+    def require_equal(field, actual, expected):
+        require_numeric(field, actual)
+        require_numeric(field, expected)
+
+        if not math.isclose(
+            actual,
+            expected,
+            rel_tol=1e-10,
+            abs_tol=1e-8
+        ):
+            raise ValueError(
+                f"Inconsistent parameter: {field}"
+            )
+
+    def normalize_time(value, require_timezone=False):
+        if isinstance(value, str):
+            value = datetime.fromisoformat(
+                value.replace("Z", "+00:00")
+            )
+
+        if not isinstance(value, datetime):
+            raise ValueError("Invalid start time")
+
+        if value.utcoffset() is None:
+            if require_timezone:
+                raise ValueError(
+                    "Start time timezone is required"
+                )
+
+            value = value.replace(
+                tzinfo=timezone.utc
+            )
+
+        return value.astimezone(timezone.utc)
+
+    config_path = (
+        BASE_DIR
+        / "data"
+        / "simulations"
+        / str(simulation.id)
+        / "config.json"
+    )
+
+    try:
+        payload = json.loads(
+            config_path.read_text(encoding="utf-8"),
+            parse_constant=reject_constant,
+            object_pairs_hook=reject_duplicates
+        )
+
+        if not isinstance(payload, dict):
+            raise ValueError(
+                "Invalid configuration payload"
+            )
+
+        if set(payload) != required_payload_fields:
+            raise ValueError(
+                "Invalid configuration payload fields"
+            )
+
+        if (
+            type(payload["schema_version"]) is not int
+            or payload["schema_version"] != 1
+        ):
+            raise ValueError(
+                "Unsupported configuration schema"
+            )
+
+        if (
+            type(payload["simulation_id"]) is not int
+            or payload["simulation_id"] != simulation.id
+        ):
+            raise ValueError(
+                "Simulation identity mismatch"
+            )
+
+        if (
+            type(payload["meteorology_dataset_id"]) is not int
+            or payload["meteorology_dataset_id"]
+            != simulation.meteorology_dataset_id
+        ):
+            raise ValueError(
+                "Meteorology dataset identity mismatch"
+            )
+
+        config = payload["config"]
+
+        if not isinstance(config, dict):
+            raise ValueError(
+                "Invalid configuration structure"
+            )
+
+        missing_fields = required_fields - config.keys()
+        unexpected_fields = config.keys() - required_fields
+
+        if missing_fields:
+            raise ValueError(
+                "Missing configuration fields: "
+                + ", ".join(sorted(missing_fields))
+            )
+
+        if unexpected_fields:
+            raise ValueError(
+                "Unexpected configuration fields: "
+                + ", ".join(sorted(unexpected_fields))
+            )
+
+        for field in integer_fields:
+            if type(config[field]) is not int:
+                raise ValueError(
+                    f"Invalid integer parameter: {field}"
+                )
+
+        for field in string_fields:
+            if (
+                type(config[field]) is not str
+                or not config[field].strip()
+            ):
+                raise ValueError(
+                    f"Invalid string parameter: {field}"
+                )
+
+        for field in numeric_fields:
+            require_numeric(field, config[field])
+
+        if config["precipitation_rate"] is not None:
+            require_nonnegative(
+                "precipitation_rate",
+                config["precipitation_rate"]
+            )
+
+        resolved_start_time = normalize_time(
+            config["start_time"],
+            require_timezone=True
+        )
+
+        schema_data = {
+            field: config[field]
+            for field in schema_fields
+        }
+
+        schema_data["start_time"] = resolved_start_time
+
+        SimulationConfig.model_validate(
+            schema_data,
+            strict=True
+        )
+
+        if config["mer_method"] != "degruyter":
+            raise ValueError(
+                "Unsupported MER method"
+            )
+
+        if config["total_particles"] > 1000000:
+            raise ValueError(
+                "Particle count exceeds supported limit"
+            )
+
+        backend_parameters = {
+            "vei": 3,
+            "particle_density": 2500.0,
+            "ventilation_rate": 4000.0,
+            "mean_pbl_wind": 7.018,
+            "convective_velocity": 2.0,
+            "timestep_factor": 1.0,
+            "scavenging_a": 8.4e-5,
+            "scavenging_b": 0.79
+        }
+
+        for field, expected in backend_parameters.items():
+            require_equal(
+                field,
+                config[field],
+                expected
+            )
+
+        for field in (
+            "grid_size",
+            "vertical_resolution",
+            "timestep"
+        ):
+            require_positive(
+                field,
+                config[field]
+            )
+
+        for field in (
+            "start_elapsed_seconds",
+            "release_altitude",
+            "altitude_correction"
+        ):
+            require_nonnegative(
+                field,
+                config[field]
+            )
+
+        require_numeric(
+            "dem_elevation",
+            config["dem_elevation"]
+        )
+
+        if config["timestep_source"] != "M6_LAGRANGIAN":
+            raise ValueError(
+                "Invalid timestep source"
+            )
+
+        turbulence = config["turbulence"]
+
+        if not isinstance(turbulence, dict):
+            raise ValueError(
+                "Invalid turbulence structure"
+            )
+
+        turbulence_service = TurbulenceService(
+            ventilation_rate=config["ventilation_rate"],
+            pbl_wind_speed=config["mean_pbl_wind"],
+            convective_velocity=config["convective_velocity"],
+            timestep_factor=config["timestep_factor"]
+        )
+
+        expected_turbulence = (
+            turbulence_service.parameters()
+        )
+
+        if set(turbulence) != set(expected_turbulence):
+            raise ValueError(
+                "Invalid turbulence parameter fields"
+            )
+
+        for field, expected in expected_turbulence.items():
+            require_positive(
+                f"turbulence.{field}",
+                turbulence[field]
+            )
+
+            require_equal(
+                f"turbulence.{field}",
+                turbulence[field],
+                expected
+            )
+
+        require_equal(
+            "timestep",
+            config["timestep"],
+            expected_turbulence["timestep"]
+        )
+
+        mode = config["precipitation_source"]
+        rain_rate = config["precipitation_rate"]
+
+        if mode == "manual":
+            require_nonnegative(
+                "precipitation_rate",
+                rain_rate
+            )
+
+        elif rain_rate is not None:
+            raise ValueError(
+                "Nonmanual precipitation rate must be null"
+            )
+
+        if mode in {"manual", "imerg", "none"}:
+            require_equal(
+                "precipitation",
+                config["precipitation"],
+                0.0
+            )
+
+        vent = config["altitude"]
+        dem = config["dem_elevation"]
+        release = config["release_altitude"]
+
+        expected_release = max(
+            vent,
+            dem + 1.0
+        )
+
+        require_equal(
+            "release_altitude",
+            release,
+            expected_release
+        )
+
+        require_equal(
+            "altitude_correction",
+            config["altitude_correction"],
+            expected_release - vent
+        )
+
+        column_top = (
+            vent + config["eruption_height"]
+        )
+
+        if release >= column_top:
+            raise ValueError(
+                "Release altitude exceeds eruption column"
+            )
+
+        for field in database_fields:
+            database_value = getattr(simulation, field)
+            config_value = config[field]
+
+            if field == "start_time":
+                if (
+                    normalize_time(database_value)
+                    != resolved_start_time
+                ):
+                    raise ValueError(
+                        "Database start time mismatch"
+                    )
+
+            elif field in integer_fields:
+                if (
+                    type(database_value) is not int
+                    or database_value != config_value
+                ):
+                    raise ValueError(
+                        f"Database mismatch: {field}"
+                    )
+
+            elif field in string_fields:
+                if database_value != config_value:
+                    raise ValueError(
+                        f"Database mismatch: {field}"
+                    )
+
+            else:
+                require_equal(
+                    f"database.{field}",
+                    config_value,
+                    database_value
+                )
+
+        json.dumps(
+            config,
+            allow_nan=False
+        )
+
+        return {
+            "source": "json",
+            "complete": True,
+            "schema_version": payload["schema_version"],
+            "simulation_id": simulation.id,
+            "meteorology_dataset_id": simulation.meteorology_dataset_id,
+            "config": config,
+            "missing_fields": [],
+            "message": None
+        }
+
+    except FileNotFoundError as exc:
+        raise HTTPException(
+            status_code=404,
+            detail="Konfigurasi simulasi tidak ditemukan."
+        ) from exc
+
+    except (
+        ValueError,
+        TypeError,
+        OverflowError
+    ) as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="Konfigurasi simulasi tidak valid."
+        ) from exc
+
+    except OSError as exc:
+        raise HTTPException(
+            status_code=500,
+            detail="Konfigurasi simulasi tidak dapat dibaca."
+        ) from exc
 @router.get(
     "/simulations/{simulation_id}/result",
     response_class=HTMLResponse
@@ -686,12 +1181,20 @@ async def simulation_history_result(
     if not user:
         return RedirectResponse("/login", 303)
 
-    simulation = db.get(Simulation, simulation_id)
+    simulation = db.get(
+        Simulation,
+        simulation_id
+    )
 
     if not simulation or simulation.user_id != user.id:
         return RedirectResponse(
-            "/dashboard?error=not_found", 303
+            "/dashboard?error=not_found",
+            303
         )
+
+    configuration = load_history_configuration(
+        simulation
+    )
 
     return templates.TemplateResponse(
         request=request,
@@ -700,7 +1203,8 @@ async def simulation_history_result(
             "request": request,
             "user": user,
             "simulation": simulation,
-            "result": simulation.result
+            "result": simulation.result,
+            "configuration": configuration
         }
     )
 
@@ -896,27 +1400,23 @@ async def simulation_meteorology(
                 "has_heat_flux": True
             }
 
-        turbulence_parameters = TurbulenceService().parameters()
+        turbulence_parameters = TurbulenceService(
+            ventilation_rate=BACKEND_VENTILATION_RATE,
+            pbl_wind_speed=BACKEND_MEAN_PBL_WIND,
+            convective_velocity=BACKEND_CONVECTIVE_VELOCITY,
+            timestep_factor=BACKEND_TIMESTEP_FACTOR
+        ).parameters()
 
         pbl = {
-            "ventilation_rate": turbulence_parameters.get(
-                "ventilation_rate"
-            ),
-            "mean_pbl_wind": turbulence_parameters.get(
-                "pbl_wind_speed"
-            ),
-            "convective_velocity": turbulence_parameters.get(
-                "convective_velocity"
-            ),
-            "mixing_height": turbulence_parameters.get(
-                "mixing_height"
-            ),
-            "tau_l": turbulence_parameters.get(
-                "tau_l"
-            ),
-            "timestep": turbulence_parameters.get(
-                "timestep"
-            )
+            "ventilation_rate": turbulence_parameters["ventilation_rate"],
+            "mean_pbl_wind": turbulence_parameters["pbl_wind_speed"],
+            "convective_velocity": turbulence_parameters["convective_velocity"],
+            "mixing_height": turbulence_parameters["mixing_height"],
+            "sigma_u": turbulence_parameters["sigma_u"],
+            "tau_l": turbulence_parameters["tau_l"],
+            "timestep": turbulence_parameters["timestep"],
+            "timestep_factor": turbulence_parameters["timestep_factor"],
+            "diffusivity": turbulence_parameters["diffusivity"]
         }
 
         return JSONResponse({
@@ -1036,29 +1536,30 @@ async def terrain_status(
 @router.post("/simulations/run", response_class=HTMLResponse)
 async def run_simulation(
     request: Request,
-    meteorology_dataset_id: int = Form(...),
+    meteorology_dataset_id: int = Form(..., gt=0),
     name: str = Form("Volcanic Ash Simulation"),
     volcano: str = Form("Merapi"),
-    latitude: float = Form(...),
-    longitude: float = Form(...),
-    altitude: float = Form(...),
-    eruption_height: float = Form(...),
-    eruption_duration: float = Form(...),
-    duration: float = Form(...),
-    time_index: int = Form(0),
+    latitude: float = Form(..., ge=-10.0, le=10.0, allow_inf_nan=False),
+    longitude: float = Form(..., ge=95.0, le=145.0, allow_inf_nan=False),
+    altitude: float = Form(..., ge=0.0, allow_inf_nan=False),
+    eruption_height: float = Form(..., gt=0.0, le=30000.0, allow_inf_nan=False),
+    eruption_duration: float = Form(..., gt=0.0, le=72.0, allow_inf_nan=False),
+    duration: float = Form(..., gt=0.0, allow_inf_nan=False),
+    time_index: int = Form(0, ge=0),
     start_time: str | None = Form(None),
-    total_particles: int = Form(50000),
+    total_particles: int = Form(50000, ge=1, le=1000000),
     precipitation_source: str = Form("dataset"),
     precipitation_rate: float | None = Form(None),
-    scavenging_a: float = Form(8.4e-5),
-    scavenging_b: float = Form(0.79),
-    ventilation_rate: float = Form(4000.0),
-    mean_pbl_wind: float = Form(7.018),
-    convective_velocity: float = Form(2.0),
-    timestep_factor: float = Form(1.0),
     user: User = Depends(current_user),
     db: Session = Depends(get_db)
 ):
+    ventilation_rate = BACKEND_VENTILATION_RATE
+    mean_pbl_wind = BACKEND_MEAN_PBL_WIND
+    convective_velocity = BACKEND_CONVECTIVE_VELOCITY
+    timestep_factor = BACKEND_TIMESTEP_FACTOR
+
+    scavenging_a = BACKEND_SCAVENGING_A
+    scavenging_b = BACKEND_SCAVENGING_B
     if not user:
         return RedirectResponse("/login", 303)
 
@@ -1121,23 +1622,32 @@ async def run_simulation(
         if precipitation_source not in (
             "dataset", "manual", "imerg", "none"
         ):
-            raise ValueError(
-                "Sumber presipitasi tidak dikenal."
+            raise HTTPException(
+                status_code=400,
+                detail="Sumber presipitasi tidak dikenal."
             )
 
         if precipitation_source == "dataset":
             if not surface_profile.get("precipitation_available"):
-                raise ValueError(
-                    "Presipitasi dataset tidak tersedia."
+                raise HTTPException(
+                    status_code=400,
+                    detail="Presipitasi dataset tidak tersedia."
                 )
 
-            precipitation = float(
-                surface_profile["precipitation"]
-            )
+            try:
+                precipitation = float(
+                    surface_profile["precipitation"]
+                )
+            except (KeyError, TypeError, ValueError) as exc:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Nilai presipitasi dataset tidak valid."
+                ) from exc
 
             if not math.isfinite(precipitation) or precipitation < 0:
-                raise ValueError(
-                    "Nilai presipitasi dataset tidak valid."
+                raise HTTPException(
+                    status_code=400,
+                    detail="Nilai presipitasi dataset tidak valid."
                 )
 
             precipitation_rate = None
@@ -1148,8 +1658,9 @@ async def run_simulation(
                 or not math.isfinite(precipitation_rate)
                 or precipitation_rate < 0
             ):
-                raise ValueError(
-                    "Laju hujan manual harus >= 0 mm/jam."
+                raise HTTPException(
+                    status_code=400,
+                    detail="Laju hujan manual harus >= 0 mm/jam."
                 )
 
             precipitation = 0.0
@@ -1161,6 +1672,8 @@ async def run_simulation(
         else:
             precipitation = 0.0
             precipitation_rate = None
+
+        meteorology.close()
         meteorology = None
 
         surface.close()
@@ -1438,6 +1951,64 @@ async def run_simulation(
             exist_ok=True
         )
 
+        persisted_config = result.get("config")
+
+        if not isinstance(persisted_config, dict):
+            raise ValueError(
+                "Konfigurasi hasil simulasi tidak tersedia."
+            )
+
+        required_config_fields = set(
+            SimulationConfig.model_fields
+        ) | {
+            "start_elapsed_seconds",
+            "grid_size",
+            "vertical_resolution",
+            "timestep",
+            "timestep_source",
+            "turbulence",
+            "release_altitude",
+            "dem_elevation",
+            "altitude_correction"
+        }
+
+        missing_config_fields = (
+            required_config_fields - persisted_config.keys()
+        )
+
+        if missing_config_fields:
+            raise ValueError(
+                "Konfigurasi hasil simulasi tidak lengkap: "
+                + ", ".join(sorted(missing_config_fields))
+            )
+
+        config_payload = {
+            "schema_version": 1,
+            "simulation_id": simulation.id,
+            "meteorology_dataset_id": dataset.id,
+            "config": persisted_config
+        }
+
+        config_path = output_dir / "config.json"
+        config_temp_path = output_dir / "config.json.tmp"
+
+        try:
+            config_temp_path.write_text(
+                json.dumps(
+                    config_payload,
+                    default=str,
+                    ensure_ascii=False,
+                    allow_nan=False,
+                    indent=2
+                ),
+                encoding="utf-8"
+            )
+
+            config_temp_path.replace(config_path)
+
+        finally:
+            config_temp_path.unlink(missing_ok=True)
+
         geojson = result.get("geojson") or {}
 
         files = {
@@ -1511,6 +2082,38 @@ async def run_simulation(
             simulation.status = "failed"
             simulation.error_message = str(exc)
             db.commit()
+
+        if (
+            isinstance(exc, ValueError)
+            and str(exc).startswith("Puncak kolom erupsi ")
+            and "melebihi batas profil GFS" in str(exc)
+        ):
+            query = urlencode({
+                "meteorology_dataset_id": meteorology_dataset_id,
+                "name": name,
+                "volcano": volcano,
+                "latitude": latitude,
+                "longitude": longitude,
+                "altitude": altitude,
+                "eruption_height": eruption_height,
+                "eruption_duration": eruption_duration,
+                "duration": duration,
+                "time_index": time_index,
+                "start_time": start_time or "",
+                "total_particles": total_particles,
+                "precipitation_source": precipitation_source,
+                "precipitation_rate": (
+                    precipitation_rate
+                    if precipitation_rate is not None
+                    else ""
+                ),
+                "validation_error": str(exc)
+            })
+
+            return RedirectResponse(
+                url="/source-config?" + query,
+                status_code=303
+            )
 
         raise
 

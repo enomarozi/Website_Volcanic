@@ -1,77 +1,131 @@
 #!/bin/bash
-set -Eeuo pipefail
 
-APP_DIR="/var/www/html/Website_Volcanic"
-DB_FILE="$APP_DIR/volcanic.db"
-DATA_DIR="$APP_DIR/data"
-BACKUP_DIR="$APP_DIR/backups/clear"
+set -euo pipefail
 
-if [[ $EUID -ne 0 ]]; then
-    echo "Jalankan script sebagai root."
+BASE_DIR="/var/www/html/Website_Volcanic"
+DB="$BASE_DIR/volcanic.db"
+METEO="$BASE_DIR/data/meteorology"
+SIM="$BASE_DIR/data/simulations"
+
+cd "$BASE_DIR"
+
+if [[ ! -f "$DB" ]]; then
+    echo "[ERROR] Database tidak ditemukan."
     exit 1
 fi
 
-if [[ ! -d "$APP_DIR" || ! -f "$DB_FILE" ]]; then
-    echo "Direktori aplikasi atau database tidak ditemukan."
-    exit 1
-fi
+for DIR in "$METEO" "$SIM"; do
+    if [[ ! -d "$DIR" || -L "$DIR" ]]; then
+        echo "[ERROR] Direktori tidak valid: $DIR"
+        exit 1
+    fi
+done
 
-echo "======================================"
-echo " WEBSITE VOLCANIC - CLEAR DATA"
-echo "======================================"
-echo "DATA YANG AKAN DIHAPUS:"
-echo "- Seluruh hasil dan riwayat simulasi"
-echo "- Seluruh dataset meteorologi"
-echo "- File NetCDF dan cache NOAA"
-echo "- Seluruh tile ESA WorldCover"
-echo "- Seluruh tile Copernicus DEM"
-echo
-echo "DATA YANG DIPERTAHANKAN:"
-echo "- Akun pengguna"
-echo "- Kode aplikasi dan konfigurasi"
-echo
-read -r -p "Ketik CLEAR untuk melanjutkan: " CONFIRM
+echo "============================================"
+echo " WEBSITE VOLCANIC - CLEANUP"
+echo "============================================"
 
-if [[ "$CONFIRM" != "CLEAR" ]]; then
-    echo "Dibatalkan."
+echo ""
+echo "[1/5] Database sebelum cleanup"
+
+sqlite3 -header -column "$DB" "
+SELECT 'users' AS tabel, COUNT(*) AS total FROM users
+UNION ALL
+SELECT 'meteorology_datasets', COUNT(*) FROM meteorology_datasets
+UNION ALL
+SELECT 'simulations', COUNT(*) FROM simulations
+UNION ALL
+SELECT 'simulation_results', COUNT(*) FROM simulation_results;
+"
+
+echo ""
+echo "Storage sebelum cleanup:"
+du -sh "$METEO" "$SIM"
+
+echo ""
+echo "Seluruh data meteorologi dan simulasi akan dihapus."
+echo "Akun pengguna, terrain dan landcover dipertahankan."
+read -r -p "Ketik YES untuk melanjutkan: " CONFIRM
+
+if [[ "$CONFIRM" != "YES" ]]; then
+    echo "Cleanup dibatalkan."
     exit 0
 fi
 
-TIMESTAMP=$(date +%Y%m%d_%H%M%S)
-mkdir -p "$BACKUP_DIR"
+echo ""
+echo "[2/5] Menghapus history database"
 
-echo "[1/5] Backup database..."
-cp -a "$DB_FILE" "$BACKUP_DIR/volcanic_$TIMESTAMP.db"
+sqlite3 -bail "$DB" <<'SQL'
+PRAGMA foreign_keys = ON;
+PRAGMA busy_timeout = 5000;
 
-echo "[2/5] Menghapus data database..."
-sqlite3 "$DB_FILE" <<'SQL'
-PRAGMA foreign_keys=ON;
-BEGIN;
+BEGIN IMMEDIATE;
+
 DELETE FROM simulation_results;
 DELETE FROM simulations;
 DELETE FROM meteorology_datasets;
+
 COMMIT;
-VACUUM;
 SQL
 
-echo "[3/5] Menghapus data meteorologi..."
-find "$DATA_DIR/meteorology" -maxdepth 1 -type f \
-    \( -name "*.nc" -o -name "*.nc4" \) -delete
-rm -rf "$DATA_DIR/meteorology/.noaa_cache"
+echo "[OK] History database dihapus"
 
-echo "[4/5] Menghapus hasil simulasi..."
-find "$DATA_DIR/simulations" -mindepth 1 -maxdepth 1 \
-    -exec rm -rf -- {} +
+echo ""
+echo "[3/5] Menghapus file meteorologi dan simulasi"
 
-echo "[5/5] Menghapus ESA WorldCover dan Copernicus DEM..."
-rm -rf "$DATA_DIR/landcover/ESA_WorldCover_2021"
+find "$METEO" -mindepth 1 \
+    ! -name '.gitkeep' \
+    ! -name '.gitignore' \
+    -delete
 
-echo
-echo "======================================"
-echo " CLEAR DATA BERHASIL"
-echo "======================================"
-echo "Backup database: $BACKUP_DIR/volcanic_$TIMESTAMP.db"
-echo "Data simulasi       : Dihapus"
-echo "Data meteorologi    : Dihapus"
-echo "Copernicus DEM      : Dihapus"
-echo "Akun pengguna       : Dipertahankan"
+find "$SIM" -mindepth 1 \
+    ! -name '.gitkeep' \
+    ! -name '.gitignore' \
+    -delete
+
+mkdir -p "$METEO/.noaa_cache"
+mkdir -p "$METEO/.acquire_jobs"
+mkdir -p "$SIM"
+
+echo "[OK] File meteorologi dihapus"
+echo "[OK] Cache GFS/GDAS dihapus"
+echo "[OK] Download jobs dihapus"
+echo "[OK] File hasil simulasi dihapus"
+
+echo ""
+echo "[4/5] Optimasi database"
+
+sqlite3 -bail "$DB" "VACUUM;"
+
+echo "[OK] Database optimized"
+
+echo ""
+echo "[5/5] Database setelah cleanup"
+
+sqlite3 -header -column "$DB" "
+SELECT 'users' AS tabel, COUNT(*) AS total FROM users
+UNION ALL
+SELECT 'meteorology_datasets', COUNT(*) FROM meteorology_datasets
+UNION ALL
+SELECT 'simulations', COUNT(*) FROM simulations
+UNION ALL
+SELECT 'simulation_results', COUNT(*) FROM simulation_results;
+"
+
+echo ""
+echo "Storage setelah cleanup:"
+du -sh "$BASE_DIR/data/"*
+
+echo ""
+echo "============================================"
+echo " CLEANUP COMPLETE"
+echo "============================================"
+echo "Meteorology history : CLEARED"
+echo "Simulation history  : CLEARED"
+echo "Simulation results  : CLEARED"
+echo "NOAA cache          : CLEARED"
+echo "Acquisition jobs    : CLEARED"
+echo "Users               : PRESERVED"
+echo "Terrain             : PRESERVED"
+echo "Landcover           : PRESERVED"
+echo "============================================"

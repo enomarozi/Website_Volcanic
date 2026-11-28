@@ -1,274 +1,691 @@
-
 {% extends "layouts/base.html" %}
 {% block title %}Hasil Simulasi - Volcanic Ash Analysis{% endblock %}
 {% block content %}
 
-{% set concentration = result.concentration if result.concentration else {} %}
-{% set deposition = result.surface_deposition if result.surface_deposition else {} %}
-{% set location = result.location if result.location else {} %}
-{% set input = result.input if result.input else {} %}
-{% set geojson = result.geojson if result.geojson else {} %}
-{% set volcano = result.volcano_name if result.volcano_name is defined else input.volcano|default('Gunung Api') %}
-{% set partitions = result.mass_partition if result.mass_partition is defined else {} %}
+{% set cfg = result.config %}
+{% set input = result.input %}
+{% set location = result.location %}
+{% set partitions = result.mass_partition %}
+{% set balance = result.mass_balance %}
+{% set psd = result.particle_summary.distribution %}
+{% set volcano = result.volcano_name|default(input.volcano) %}
+
+{% set rerun_params = {
+    "meteorology_dataset_id": input.meteorology_dataset_id,
+    "name": simulation.name,
+    "volcano": volcano,
+    "latitude": input.latitude,
+    "longitude": input.longitude,
+    "altitude": input.altitude,
+    "eruption_height": input.eruption_height,
+    "eruption_duration": input.eruption_duration_hours,
+    "duration": input.duration_hours,
+    "time_index": input.time_index,
+    "start_time": input.start_time,
+    "total_particles": input.total_particles,
+    "precipitation_source": input.precipitation_source,
+    "precipitation_rate": (
+        input.precipitation_rate
+        if input.precipitation_rate is not none
+        else ""
+    )
+} %}
+
+{% set rerun_url = "/dispersion?" ~ (rerun_params|urlencode) %}
+
+{% macro number(value, unit="") %}
+    {% if value is defined and value is not none %}
+        {{ value|sig }}{% if unit %} {{ unit }}{% endif %}
+    {% else %}
+        <span class="text-muted">Tidak tersedia</span>
+    {% endif %}
+{% endmacro %}
+
+{% macro info(label, value, unit="") %}
+<div class="info-row">
+    <span>{{ label }}</span>
+    <strong>{{ number(value, unit) }}</strong>
+</div>
+{% endmacro %}
 
 <div class="result-page">
-    <div class="result-heading d-flex justify-content-between align-items-start flex-wrap gap-3 mb-3">
+
+    <div class="d-flex justify-content-between align-items-start flex-wrap gap-3 mb-3">
         <div>
             <h4 class="fw-bold mb-1">Model Dispersi & Hasil</h4>
             <div class="result-muted">
-                {{ volcano }} · {{ result.simulation_time|default('-') }}
-                · metode {{ result.mer_method|default('Degruyter & Bonadonna (2012)') }}
+                {{ volcano }}
+                · {{ cfg.start_time }}
+                · {{ cfg.mer_method }}
             </div>
         </div>
+
         <span class="status-badge">
-            <span></span> Simulasi selesai
+            <i class="bi bi-check-circle me-1"></i>
+            Simulasi selesai
         </span>
     </div>
 
     <div class="summary-bar d-flex justify-content-between align-items-center flex-wrap gap-3 mb-3">
         <div>
             Durasi simulasi
-            <strong>{{ input.duration_hours|default(0)|sig }} jam</strong>
+            <strong>{{ number(input.duration_hours, "jam") }}</strong>
+
             <span class="separator">·</span>
-            output tiap
-            <strong>{{ result.output_interval_minutes|default('-')|sig }} menit</strong>
+
+            Timestep M6
+            <strong>{{ number(cfg.timestep, "s") }}</strong>
+
             <span class="separator">·</span>
-            total massa erupsi
-            <strong>{{ result.total_erupted_mass|default('-')|sig }} kg</strong>
+
+            Jumlah partikel
+            <strong>{{ cfg.total_particles }}</strong>
         </div>
-        <a href="/simulations/create" class="btn btn-run">
-            <i class="bi bi-play-fill me-1"></i> Jalankan Ulang
+
+        <a href="{{ rerun_url }}" class="btn btn-primary btn-sm">
+            <i class="bi bi-arrow-repeat me-1"></i>
+            Jalankan Ulang
         </a>
     </div>
 
     <div class="row g-3 mb-3">
+
         <div class="col-md-4">
             <div class="metric-card metric-primary">
-                <div class="metric-label">Puncak muatan kolom</div>
-                <div class="metric-value">
-                    {{ result.peak_column_loading|default('-')|sig }}
-                    <small>g/m²</small>
+                <div class="metric-label">
+                    Puncak muatan kolom
                 </div>
-                <div class="metric-note">∫C dz maksimum</div>
+
+                <div class="metric-value" data-result-field="peak_column_loading">
+                    {% if result.peak_column_loading is not none %}
+                        {{ number(result.peak_column_loading * 1000, "g/m²") }}
+                    {% else %}
+                        <span class="text-muted">Tidak tersedia</span>
+                    {% endif %}
+                </div>
+
+                <div class="metric-note">
+                    Maksimum ∫C dz pada snapshot terakhir
+                </div>
             </div>
         </div>
 
         <div class="col-md-4">
             <div class="metric-card">
-                <div class="metric-label">Rata-rata muatan kolom</div>
-                <div class="metric-value">
-                    {{ result.mean_column_loading|default('-')|sig }}
-                    <small>g/m²</small>
+                <div class="metric-label">
+                    Rata-rata muatan kolom
                 </div>
-                <div class="metric-note">Rata-rata area terdampak</div>
+
+                <div class="metric-value" data-result-field="mean_column_loading">
+                    {% if result.mean_column_loading is not none %}
+                        {{ number(result.mean_column_loading * 1000, "g/m²") }}
+                    {% else %}
+                        <span class="text-muted">Tidak tersedia</span>
+                    {% endif %}
+                </div>
+
+                <div class="metric-note">
+                    Massa airborne / estimasi footprint
+                </div>
             </div>
         </div>
 
         <div class="col-md-4">
             <div class="metric-card">
-                <div class="metric-label">Total massa erupsi</div>
-                <div class="metric-value">
-                    {{ result.total_erupted_mass|default('-')|sig }}
-                    <small>kg</small>
+                <div class="metric-label">
+                    Total massa erupsi
                 </div>
-                <div class="metric-note">MER × durasi erupsi</div>
+
+                <div class="metric-value" data-result-field="total_erupted_mass">
+                    {{ number(result.total_erupted_mass, "kg") }}
+                </div>
+
+                <div class="metric-note">
+                    MER × durasi erupsi
+                </div>
             </div>
         </div>
+
     </div>
 
     <div class="row g-3">
+
         <div class="col-xl-8">
-            <div class="result-card map-card">
+
+            <div class="result-card mb-3">
+
                 <div class="result-card-header">
                     <div class="header-icon">
                         <i class="bi bi-map"></i>
                     </div>
+
                     <div>
                         <h6>Peta Sebaran Abu</h6>
-                        <small>Lintasan dan distribusi ukuran partikel abu vulkanik</small>
+                        <small>
+                            Lintasan, posisi akhir partikel, dan deposisi
+                        </small>
                     </div>
                 </div>
 
                 <div class="map-container">
+
                     <div id="map"></div>
 
+                    {% if result.azimuth is not none %}
                     <div class="map-compass">
+
                         <div class="compass-circle">
                             <span class="compass-n">N</span>
                             <span class="compass-e">E</span>
                             <span class="compass-s">S</span>
                             <span class="compass-w">W</span>
-                            <div class="compass-arrow" id="compassArrow"></div>
+
+                            <div
+                                class="compass-arrow"
+                                style="transform: rotate({{ result.azimuth }}deg)"
+                            ></div>
+
                             <div class="compass-center"></div>
                         </div>
+
                         <div class="compass-label">
-                            {{ result.direction|default('-') }}
-                            · {{ result.azimuth|default('-')|sig }}°
+                            {{ result.direction }}
+                            · {{ number(result.azimuth, "°") }}
                         </div>
+
+                        <div class="compass-label fw-normal">
+                            Arah angin kolom
+                        </div>
+
                     </div>
+                    {% endif %}
 
                     <div class="particle-legend">
+
                         <div class="particle-legend-title">
-                            <i class="bi bi-circle-half me-1"></i>
                             Kategori Partikel
                         </div>
 
-                        <div class="particle-legend-row">
-                            <span class="particle-dot small"></span>
-                            <span>Kecil (Fine) · r = 5 µm</span>
-                        </div>
+                        {% for item in psd.classes %}
 
                         <div class="particle-legend-row">
-                            <span class="particle-dot medium"></span>
-                            <span>Sedang (Medium) · r = 50 µm</span>
+
+                            <span class="particle-dot {{ item.name }}"></span>
+
+                            <span>
+                                {{ item.name|capitalize }}
+                                · {{ number(item.radius_m * 1000000, "µm") }}
+                            </span>
+
                         </div>
 
-                        <div class="particle-legend-row">
-                            <span class="particle-dot large"></span>
-                            <span>Besar (Coarse) · r = 500 µm</span>
-                        </div>
+                        {% endfor %}
 
                         <div class="particle-legend-note">
                             Warna menunjukkan kelas ukuran partikel.
+                            Ukuran simbol bukan skala fisik.
                         </div>
+
                     </div>
 
                     <div class="map-caption">
-                        <strong>Hasil Simulasi</strong> — Visualisasi GeoJSON pada OpenStreetMap
+                        <strong>VADiS</strong>
+                        — Visualisasi hasil simulasi
+                    </div>
+
+                </div>
+
+                <div class="p-3 border-top">
+
+                    <div class="small fw-semibold mb-2">
+                        Muatan Deposisi Permukaan
+                    </div>
+
+                    <div id="depositionLegend" class="deposition-legend"></div>
+
+                    <div id="mapStatistics" class="result-muted mt-3"></div>
+
+                    <div class="result-muted mt-1">
+                        Pembatasan jumlah fitur hanya berlaku pada visualisasi,
+                        bukan perhitungan model.
+                    </div>
+
+                    <div id="mapError" class="text-danger small mt-2" hidden></div>
+
+                </div>
+
+            </div>
+
+            <div class="result-card mb-3">
+
+                <div class="result-card-header">
+                    <div class="header-icon">
+                        <i class="bi bi-cloud-haze2"></i>
+                    </div>
+
+                    <div>
+                        <h6>Konsentrasi dan Deposisi</h6>
+                        <small>Output perhitungan backend</small>
                     </div>
                 </div>
+
+                <div class="info-body">
+
+                    {{ info(
+                        "Konsentrasi maksimum seluruh snapshot",
+                        result.concentration.max_concentration,
+                        "kg/m³"
+                    ) }}
+
+                    {{ info(
+                        "Jumlah sel konsentrasi akhir",
+                        result.concentration.cell_count
+                    ) }}
+
+                    {{ info(
+                        "Resolusi horizontal konsentrasi",
+                        cfg.grid_size,
+                        "°"
+                    ) }}
+
+                    {{ info(
+                        "Resolusi vertikal konsentrasi",
+                        cfg.vertical_resolution,
+                        "m"
+                    ) }}
+
+                    {{ info(
+                        "Resolusi grid deposisi",
+                        result.deposition_grid.cell_size,
+                        "°"
+                    ) }}
+
+                    {{ info(
+                        "Total massa grid deposisi",
+                        result.deposition_grid.total_deposited_mass,
+                        "kg"
+                    ) }}
+
+                </div>
+
             </div>
+
+            <div class="result-card">
+
+                <div class="result-card-header">
+                    <div class="header-icon">
+                        <i class="bi bi-bar-chart"></i>
+                    </div>
+
+                    <div>
+                        <h6>Distribusi Ukuran Partikel</h6>
+                        <small>
+                            PSD: {{ psd.type }}
+                        </small>
+                    </div>
+                </div>
+
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle mb-0 psd-table">
+
+                        <thead>
+                            <tr>
+                                <th>Kelas</th>
+                                <th>Radius</th>
+                                <th>Fraksi Target</th>
+                                <th>Jumlah Target</th>
+                            </tr>
+                        </thead>
+
+                        <tbody>
+
+                            {% for item in psd.classes %}
+                            <tr>
+                                <td>
+                                    <span class="particle-dot {{ item.name }} me-2"></span>
+                                    {{ item.name|capitalize }}
+                                </td>
+
+                                <td>
+                                    {{ number(item.radius_m * 1000000, "µm") }}
+                                </td>
+
+                                <td>
+                                    {{ number(item.fraction * 100, "%") }}
+                                </td>
+
+                                <td>
+                                    {{ item.count }}
+                                </td>
+                            </tr>
+                            {% endfor %}
+
+                        </tbody>
+
+                    </table>
+                </div>
+
+                <div class="p-3 result-muted">
+                    Fraksi dan jumlah target merupakan konfigurasi PSD,
+                    bukan jumlah aktual hasil sampling multinomial.
+                </div>
+
+            </div>
+
         </div>
 
         <div class="col-xl-4">
+
             <div class="result-card mb-3">
+
                 <div class="result-card-header">
                     <div class="header-icon">
                         <i class="bi bi-activity"></i>
                     </div>
-                    <div><h6>Partisi Massa</h6></div>
+
+                    <div>
+                        <h6>Partisi Massa</h6>
+                        <small>Persentase terhadap massa erupsi</small>
+                    </div>
                 </div>
 
                 <div class="info-body">
+
                     {% for key, label, color in [
-                        ('airborne','Melayang (udara)','bar-green'),
-                        ('wet_deposition','Deposisi basah','bar-light'),
-                        ('dry_deposition','Deposisi kering','bar-yellow')
+                        ("airborne", "Melayang", "bar-green"),
+                        ("wet_deposition", "Deposisi basah", "bar-blue"),
+                        ("dry_deposition", "Deposisi kering", "bar-yellow"),
+                        ("gravitational", "Gravitasi", "bar-purple")
                     ] %}
-                    {% set value = partitions[key]|default(0) %}
-                    <div class="partition-row">
+
+                    {% set value = partitions[key] %}
+
+                    <div class="partition-row" data-partition="{{ key }}">
+
                         <span>{{ label }}</span>
+
                         <div class="partition-track">
-                            <div class="partition-fill {{ color }}"
-                                 style="width:{{ value }}%"></div>
+
+                            {% if value is defined and value is not none %}
+                            <div
+                                class="partition-fill {{ color }}"
+                                style="width: {{ value }}%"
+                            ></div>
+                            {% endif %}
+
                         </div>
-                        <strong>{{ value|sig }}%</strong>
+
+                        <strong>{{ number(value, "%") }}</strong>
+
                     </div>
+
                     {% endfor %}
 
                     <div class="closure-row">
-                        <i class="bi bi-check2"></i>
-                        <span>Kesetimbangan massa (closure):</span>
-                        <strong>
-                            {{ result.mass_closure|default('-')|sig }}
-                            {% if result.mass_closure is defined %}%{% endif %}
+
+                        <span>Mass closure</span>
+
+                        <strong data-result-field="mass_closure">
+                            {{ number(result.mass_closure, "%") }}
                         </strong>
+
                     </div>
+
+                    {{ info(
+                        "Massa erupsi",
+                        result.total_erupted_mass,
+                        "kg"
+                    ) }}
+
+                    {{ info(
+                        "Massa airborne",
+                        balance.airborne_mass_kg,
+                        "kg"
+                    ) }}
+
+                    {{ info(
+                        "Massa terdeposisi",
+                        balance.deposited_mass_kg,
+                        "kg"
+                    ) }}
+
                 </div>
+
             </div>
 
             <div class="result-card mb-3">
+
+                <div class="result-card-header">
+                    <div class="header-icon">
+                        <i class="bi bi-volcano"></i>
+                    </div>
+
+                    <div>
+                        <h6>Sumber Erupsi</h6>
+                    </div>
+                </div>
+
+                <div class="info-body">
+
+                    {{ info("Latitude", location.latitude, "°") }}
+
+                    {{ info("Longitude", location.longitude, "°") }}
+
+                    {{ info("Elevasi vent", cfg.altitude, "m") }}
+
+                    {{ info("Elevasi DEM", cfg.dem_elevation, "m") }}
+
+                    {{ info(
+                        "Elevasi pelepasan",
+                        cfg.release_altitude,
+                        "m"
+                    ) }}
+
+                    {{ info(
+                        "Koreksi elevasi",
+                        cfg.altitude_correction,
+                        "m"
+                    ) }}
+
+                    {{ info(
+                        "Tinggi kolom erupsi",
+                        cfg.eruption_height,
+                        "m"
+                    ) }}
+
+                    {{ info(
+                        "Durasi erupsi",
+                        input.eruption_duration_hours,
+                        "jam"
+                    ) }}
+
+                    {{ info("MER", result.mer, "kg/s") }}
+
+                </div>
+
+            </div>
+
+            <div class="result-card mb-3">
+
                 <div class="result-card-header">
                     <div class="header-icon">
                         <i class="bi bi-arrow-up-right"></i>
                     </div>
-                    <div><h6>Geometri Sebaran</h6></div>
+
+                    <div>
+                        <h6>Geometri Sebaran</h6>
+                        <small>Estimasi model</small>
+                    </div>
                 </div>
 
                 <div class="info-body">
-                    <div class="info-row">
-                        <span>Arah (16 arah)</span>
-                        <strong>{{ result.direction|default('-') }}</strong>
+
+                    {{ info("Arah angin kolom", result.direction) }}
+
+                    {{ info("Azimut angin kolom", result.azimuth, "°") }}
+
+                    {{ info(
+                        "Estimasi panjang sebaran",
+                        result.plume_length,
+                        "km"
+                    ) }}
+
+                    {{ info(
+                        "Estimasi lebar plume",
+                        result.plume_width,
+                        "km"
+                    ) }}
+
+                    {{ info(
+                        "Estimasi footprint",
+                        result.affected_area,
+                        "km²"
+                    ) }}
+
+                    {{ info(
+                        "Angin rata-rata kolom",
+                        result.mean_wind_speed,
+                        "m/s"
+                    ) }}
+
+                    {{ info(
+                        "Komponen angin U",
+                        result.mean_u_column,
+                        "m/s"
+                    ) }}
+
+                    {{ info(
+                        "Komponen angin V",
+                        result.mean_v_column,
+                        "m/s"
+                    ) }}
+
+                    <div class="result-muted mt-2">
+                        Footprint merupakan estimasi geometris model,
+                        bukan luas aktual hasil pengukuran poligon.
                     </div>
-                    <div class="info-row">
-                        <span>Azimut</span>
-                        <strong>
-                            {{ result.azimuth|default('-')|sig }}
-                            {% if result.azimuth is defined %}°{% endif %}
-                        </strong>
+
+                </div>
+
+            </div>
+
+            <div class="result-card mb-3">
+
+                <div class="result-card-header">
+                    <div class="header-icon">
+                        <i class="bi bi-wind"></i>
                     </div>
-                    <div class="info-row">
-                        <span>Panjang sebaran</span>
-                        <strong>{{ result.plume_length|default('-')|sig }} km</strong>
-                    </div>
-                    <div class="info-row">
-                        <span>Lebar plume</span>
-                        <strong>{{ result.plume_width|default('-')|sig }} km</strong>
-                    </div>
-                    <div class="info-row">
-                        <span>Luas terdampak</span>
-                        <strong>{{ result.affected_area|default('-')|sig }} km²</strong>
-                    </div>
-                    <div class="info-row">
-                        <span>Stabilitas N</span>
-                        <strong>{{ result.stability_n|default('-')|sig }} s⁻¹</strong>
-                    </div>
-                    <div class="info-row">
-                        <span>Angin rata-rata v̄</span>
-                        <strong>{{ result.mean_wind_speed|default('-')|sig }} m/s</strong>
+
+                    <div>
+                        <h6>Parameter Turbulensi M6</h6>
                     </div>
                 </div>
+
+                <div class="info-body">
+
+                    {{ info(
+                        "Mixing height",
+                        cfg.turbulence.mixing_height,
+                        "m"
+                    ) }}
+
+                    {{ info(
+                        "Sigma U",
+                        cfg.turbulence.sigma_u,
+                        "m/s"
+                    ) }}
+
+                    {{ info(
+                        "Lagrangian timescale",
+                        cfg.turbulence.tau_l,
+                        "s"
+                    ) }}
+
+                    {{ info(
+                        "Timestep efektif",
+                        cfg.timestep,
+                        "s"
+                    ) }}
+
+                    {{ info(
+                        "Diffusivity",
+                        cfg.turbulence.diffusivity,
+                        "m²/s"
+                    ) }}
+
+                </div>
+
             </div>
 
             <div class="result-card">
+
                 <div class="result-card-header">
                     <div class="header-icon">
                         <i class="bi bi-download"></i>
                     </div>
-                    <div><h6>Ekspor Hasil</h6></div>
+
+                    <div>
+                        <h6>Ekspor Hasil</h6>
+                    </div>
                 </div>
 
                 <div class="export-body">
-                    <a href="{{ result.export_pdf_url|default('#') }}"
-                       class="btn btn-export"
-                       {% if not result.export_pdf_url is defined %}
-                       aria-disabled="true" onclick="return false"
-                       {% endif %}>
-                        <i class="bi bi-file-earmark-text"></i> Laporan PDF
+
+                    <a
+                        href="/reports/{{ result.simulation_id }}/csv"
+                        class="btn btn-outline-secondary btn-sm"
+                    >
+                        <i class="bi bi-table me-1"></i>
+                        CSV
                     </a>
 
-                    <a href="{{ result.export_kmz_url|default('#') }}"
-                       class="btn btn-export"
-                       {% if not result.export_kmz_url is defined %}
-                       aria-disabled="true" onclick="return false"
-                       {% endif %}>
-                        <i class="bi bi-geo-alt"></i> KMZ
-                    </a>
+                    <button
+                        type="button"
+                        class="btn btn-outline-secondary btn-sm"
+                        disabled
+                        title="Endpoint PDF belum tersedia"
+                    >
+                        <i class="bi bi-file-earmark-text me-1"></i>
+                        PDF
+                    </button>
 
-                    <a href="{{ result.export_csv_url|default('#') }}"
-                       class="btn btn-export"
-                       {% if not result.export_csv_url is defined %}
-                       aria-disabled="true" onclick="return false"
-                       {% endif %}>
-                        <i class="bi bi-table"></i> CSV
-                    </a>
+                    <button
+                        type="button"
+                        class="btn btn-outline-secondary btn-sm"
+                        disabled
+                        title="Endpoint KMZ belum tersedia"
+                    >
+                        <i class="bi bi-geo-alt me-1"></i>
+                        KMZ
+                    </button>
+
                 </div>
+
             </div>
+
         </div>
+
     </div>
 
     <div class="d-flex justify-content-between align-items-center flex-wrap gap-3 mt-4">
-        <a href="/simulations/create" class="btn btn-back">
+
+        <a href="/simulations/create" class="btn btn-outline-secondary btn-sm">
             <i class="bi bi-arrow-left me-1"></i>
             Kembali ke Konfigurasi Sumber
         </a>
+
         <small class="result-muted fst-italic">
-            Nilai pada halaman ini ditampilkan berdasarkan hasil perhitungan model dispersi VADiS.
+            Hasil perhitungan model dispersi VADiS.
         </small>
+
     </div>
+
 </div>
 
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+>
 
 <style>
 .result-page {
@@ -280,12 +697,11 @@
 
 .result-muted {
     color: #6c757d;
-    font-size: 12px;
+    font-size: 11px;
 }
 
-.result-heading h4 {
+.result-page h4 {
     font-size: 20px;
-    color: #212529;
 }
 
 .status-badge {
@@ -297,23 +713,19 @@
     font-weight: 600;
 }
 
-.status-badge span {
-    display: inline-block;
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: #198754;
-    margin-right: 7px;
-}
-
-.summary-bar {
+.summary-bar,
+.metric-card,
+.result-card {
     background: #fff;
     border: 1px solid #dee2e6;
     border-radius: 10px;
-    padding: 13px 16px;
-    color: #6c757d;
-    font-size: 12px;
     box-shadow: 0 .125rem .25rem rgba(0,0,0,.075);
+}
+
+.summary-bar {
+    padding: 13px 16px;
+    font-size: 12px;
+    color: #6c757d;
 }
 
 .summary-bar strong {
@@ -325,28 +737,9 @@
     color: #adb5bd;
 }
 
-.btn-run {
-    background: #0d6efd;
-    color: #fff;
-    border: 1px solid #0d6efd;
-    border-radius: 6px;
-    padding: 10px 17px;
-    font-size: 12px;
-    font-weight: 600;
-}
-
-.btn-run:hover {
-    background: #0b5ed7;
-    color: #fff;
-}
-
 .metric-card {
-    background: #fff;
-    border: 1px solid #dee2e6;
-    border-radius: 10px;
     padding: 16px 18px;
-    min-height: 105px;
-    box-shadow: 0 .125rem .25rem rgba(0,0,0,.075);
+    min-height: 110px;
 }
 
 .metric-primary {
@@ -360,29 +753,19 @@
 }
 
 .metric-value {
-    font-size: 23px;
+    font-size: 21px;
     font-weight: 700;
-    color: #212529;
-}
-
-.metric-value small {
-    font-size: 11px;
-    font-weight: 400;
-    color: #6c757d;
+    overflow-wrap: anywhere;
 }
 
 .metric-note {
     font-size: 10px;
     color: #6c757d;
-    margin-top: 4px;
+    margin-top: 5px;
 }
 
 .result-card {
-    background: #fff;
-    border: 1px solid #dee2e6;
-    border-radius: 10px;
     overflow: hidden;
-    box-shadow: 0 .125rem .25rem rgba(0,0,0,.075);
 }
 
 .result-card-header {
@@ -392,14 +775,12 @@
     padding: 14px 17px;
     border-bottom: 1px solid #dee2e6;
     min-height: 61px;
-    background: #fff;
 }
 
 .result-card-header h6 {
     font-size: 13px;
     font-weight: 600;
     margin: 0;
-    color: #212529;
 }
 
 .result-card-header small {
@@ -420,13 +801,12 @@
     flex-shrink: 0;
 }
 
-.map-card,
 .map-container {
     position: relative;
 }
 
 #map {
-    height: 407px;
+    height: 460px;
     width: 100%;
     background: #e9ecef;
     z-index: 1;
@@ -445,7 +825,7 @@
     z-index: 500;
     top: 13px;
     left: 13px;
-    background: rgba(255,255,255,.95);
+    background: rgba(255,255,255,.96);
     border: 1px solid #dee2e6;
     border-radius: 10px;
     padding: 10px;
@@ -465,25 +845,33 @@
 
 .compass-circle span {
     position: absolute;
-    font-size: 7px;
+    font-size: 8px;
     color: #6c757d;
 }
 
-.compass-n { top: 2px; left: 26px; }
-.compass-e { right: 3px; top: 24px; }
-.compass-s { bottom: 2px; left: 27px; }
-.compass-w { left: 3px; top: 24px; }
+.compass-n { top: 2px; left: 24px; }
+.compass-e { right: 3px; top: 23px; }
+.compass-s { bottom: 2px; left: 24px; }
+.compass-w { left: 3px; top: 23px; }
 
 .compass-arrow {
     position: absolute;
     width: 3px;
-    height: 28px;
+    height: 21px;
     background: #dc3545;
-    left: 26px;
-    top: 13px;
-    transform-origin: center 16px;
-    transform: rotate(0deg);
-    border-radius: 3px;
+    left: 25.5px;
+    top: 6px;
+    transform-origin: center bottom;
+}
+
+.compass-arrow::before {
+    content: "";
+    position: absolute;
+    left: -4px;
+    top: -4px;
+    border-left: 5.5px solid transparent;
+    border-right: 5.5px solid transparent;
+    border-bottom: 8px solid #dc3545;
 }
 
 .compass-center {
@@ -492,8 +880,8 @@
     height: 7px;
     background: #fd7e14;
     border-radius: 50%;
-    left: 23px;
-    top: 23px;
+    left: 23.5px;
+    top: 23.5px;
 }
 
 .compass-label {
@@ -507,7 +895,7 @@
     top: 13px;
     right: 13px;
     z-index: 500;
-    width: 185px;
+    width: 175px;
     padding: 12px 14px;
     background: rgba(255,255,255,.96);
     border: 1px solid #dee2e6;
@@ -518,7 +906,6 @@
 .particle-legend-title {
     font-size: 11px;
     font-weight: 700;
-    color: #212529;
     margin-bottom: 12px;
 }
 
@@ -535,9 +922,10 @@
     display: inline-block;
     border-radius: 50%;
     flex-shrink: 0;
+    vertical-align: middle;
 }
 
-.particle-dot.small {
+.particle-dot.fine {
     width: 9px;
     height: 9px;
     background: #dc3545;
@@ -549,7 +937,7 @@
     background: #fd7e14;
 }
 
-.particle-dot.large {
+.particle-dot.coarse {
     width: 17px;
     height: 17px;
     background: #ffc107;
@@ -565,7 +953,7 @@
 
 .map-caption {
     position: absolute;
-    bottom: 13px;
+    bottom: 20px;
     left: 13px;
     z-index: 500;
     background: rgba(255,255,255,.95);
@@ -599,28 +987,25 @@
 }
 
 .info-row strong {
-    color: #212529;
     text-align: right;
     font-weight: 600;
 }
 
 .partition-row {
     display: grid;
-    grid-template-columns: 120px 1fr 36px;
-    gap: 10px;
+    grid-template-columns: 105px minmax(30px, 1fr) 80px;
+    gap: 8px;
     align-items: center;
-    margin: 9px 0;
+    margin: 12px 0;
     font-size: 11px;
-    color: #343a40;
 }
 
 .partition-row strong {
     text-align: right;
-    font-size: 11px;
 }
 
 .partition-track {
-    height: 11px;
+    height: 10px;
     border-radius: 20px;
     background: #e9ecef;
     overflow: hidden;
@@ -632,28 +1017,18 @@
 }
 
 .bar-green { background: #299d6c; }
-.bar-light { background: #48c995; }
+.bar-blue { background: #0d6efd; }
 .bar-yellow { background: #f5a400; }
-.bar-red { background: #dc3545; }
+.bar-purple { background: #6f42c1; }
 
 .closure-row {
     border-top: 1px solid #dee2e6;
     margin-top: 14px;
-    padding-top: 13px;
+    padding: 13px 0;
     display: flex;
-    align-items: center;
-    gap: 9px;
+    justify-content: space-between;
+    gap: 10px;
     font-size: 11px;
-    color: #6c757d;
-}
-
-.closure-row i,
-.closure-row strong {
-    color: #198754;
-}
-
-.closure-row strong {
-    margin-left: auto;
 }
 
 .export-body {
@@ -663,41 +1038,34 @@
     flex-wrap: wrap;
 }
 
-.btn-export {
-    background: #fff;
-    border: 1px solid #dee2e6;
-    color: #343a40;
-    border-radius: 6px;
-    padding: 10px 12px;
+.psd-table {
     font-size: 11px;
-    font-weight: 600;
 }
 
-.btn-export:hover {
-    background: #f8f9fa;
-    color: #0d6efd;
-    border-color: #0d6efd;
+.psd-table th,
+.psd-table td {
+    padding: 12px 17px;
+    white-space: nowrap;
 }
 
-.btn-export[aria-disabled="true"] {
-    opacity: .45;
-    cursor: not-allowed;
+.deposition-legend {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    font-size: 10px;
 }
 
-.btn-back {
-    background: #fff;
-    border: 1px solid #ced4da;
-    color: #343a40;
-    border-radius: 6px;
-    padding: 11px 16px;
-    font-size: 12px;
-    font-weight: 600;
+.deposition-legend-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
 }
 
-.btn-back:hover {
-    background: #f8f9fa;
-    color: #0d6efd;
-    border-color: #0d6efd;
+.deposition-swatch {
+    width: 15px;
+    height: 12px;
+    border: 1px solid #adb5bd;
+    border-radius: 2px;
 }
 
 .volcano-marker {
@@ -719,49 +1087,27 @@
     font-weight: 700;
 }
 
-.leaflet-popup-content-wrapper,
-.leaflet-popup-tip {
-    background: #fff;
-    color: #212529;
-}
-
 .leaflet-popup-content {
     font-size: 11px;
     line-height: 1.7;
 }
 
-@media(max-width:767px) {
+@media(max-width: 767px) {
     .result-page {
         padding: 15px 8px;
     }
 
-    .result-heading h4 {
-        font-size: 18px;
-    }
-
     #map {
-        height: 407px;
-    }
-
-    .partition-row {
-        grid-template-columns: 105px 1fr 35px;
-    }
-
-    .export-body {
-        gap: 6px;
-    }
-
-    .btn-export {
-        padding: 9px;
+        height: 420px;
     }
 
     .particle-legend {
-        width: 155px;
+        width: 145px;
         padding: 10px;
     }
 
-    .particle-legend-row {
-        font-size: 10px;
+    .partition-row {
+        grid-template-columns: 100px minmax(30px, 1fr) 70px;
     }
 }
 </style>
@@ -770,58 +1116,75 @@
 
 <script>
 document.addEventListener("DOMContentLoaded", () => {
-    const result = {{ result|tojson }};
 
-    const latitude = Number(result.location?.latitude);
-    const longitude = Number(result.location?.longitude);
-
-    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
-        console.error("Koordinat sumber erupsi tidak valid.");
-        return;
-    }
+    const data = {
+        location: {{ location|tojson }},
+        volcano: {{ volcano|tojson }},
+        geojson: {{ result.geojson|tojson }}
+    };
 
     const MAX_PARTICLES = 5000;
     const MAX_TRAJECTORIES = 2000;
     const MAX_DEPOSITION_POINTS = 5000;
 
-    const renderer = L.canvas({
-        padding: 0.5
-    });
-
-    const map = L.map("map", {
-        preferCanvas: true,
-        renderer: renderer,
-        zoomControl: true
-    }).setView([latitude, longitude], 8);
-
-    const osm = L.tileLayer(
-        "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
-        {
-            attribution: "&copy; OpenStreetMap contributors",
-            maxZoom: 19
-        }
-    ).addTo(map);
-
-    const trajectoryLayer = L.featureGroup();
-    const particleLayer = L.featureGroup();
-    const depositionLayer = L.featureGroup();
-    const depositionGridLayer = L.featureGroup();
-
-    const volcanoLayer = L.layerGroup().addTo(map);
+    const mapError = document.getElementById("mapError");
+    const mapStatistics = document.getElementById("mapStatistics");
+    const depositionLegend = document.getElementById("depositionLegend");
 
     const colors = {
         fine: "#dc3545",
         medium: "#fd7e14",
         coarse: "#ffc107"
     };
+
     const particleRadii = {
         fine: 2,
         medium: 3,
         coarse: 4
     };
 
+    const densityColors = [
+        "#ffffb2",
+        "#fecc5c",
+        "#fd8d3c",
+        "#f03b20",
+        "#bd0026"
+    ];
+
+    function showError(message) {
+        mapError.hidden = false;
+        mapError.textContent = message;
+        console.error(message);
+    }
+
+    function finiteNumber(value) {
+        return typeof value === "number" &&
+            Number.isFinite(value);
+    }
+
+    function formatNumber(value) {
+        if (!finiteNumber(value)) {
+            return "Tidak tersedia";
+        }
+
+        if (value === 0) {
+            return "0";
+        }
+
+        return Number(value.toPrecision(5)).toString();
+    }
+
+    function validCoordinate(lat, lon) {
+        return finiteNumber(lat) &&
+            finiteNumber(lon) &&
+            lat >= -90 &&
+            lat <= 90 &&
+            lon >= -180 &&
+            lon <= 180;
+    }
+
     function escapeHTML(value) {
-        return String(value ?? "—").replace(
+        return String(value ?? "Tidak tersedia").replace(
             /[&<>"']/g,
             character => ({
                 "&": "&amp;",
@@ -834,11 +1197,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     function particleCategory(properties = {}) {
-        const category = String(
-            properties.particle_class ??
-            properties.class ??
-            ""
-        ).trim().toLowerCase();
+        const category = properties.particle_class;
 
         return Object.hasOwn(colors, category)
             ? category
@@ -847,27 +1206,21 @@ document.addEventListener("DOMContentLoaded", () => {
 
     function particleColor(properties = {}) {
         const category = particleCategory(properties);
-        return category ? colors[category] : "#6c757d";
+
+        return category
+            ? colors[category]
+            : "#6c757d";
     }
 
     function particleRadius(properties = {}) {
         const category = particleCategory(properties);
-        return category ? particleRadii[category] : 2;
-    }
 
-    function popup(title, properties = {}) {
-        const rows = Object.entries(properties)
-            .slice(0, 15)
-            .map(([key, value]) =>
-                `${escapeHTML(key)}: ${escapeHTML(value)}`
-            );
-
-        return `<strong>${escapeHTML(title)}</strong><br>${rows.join("<br>")}`;
+        return category
+            ? particleRadii[category]
+            : 2;
     }
 
     function sampleFeatures(features, limit) {
-        if (!Array.isArray(features)) return [];
-
         if (features.length <= limit) {
             return features;
         }
@@ -876,209 +1229,434 @@ document.addEventListener("DOMContentLoaded", () => {
         const step = features.length / limit;
 
         for (let i = 0; i < limit; i++) {
-            sampled.push(features[Math.floor(i * step)]);
+            sampled.push(
+                features[Math.floor(i * step)]
+            );
         }
 
         return sampled;
     }
 
     function getFeatures(name) {
-        const collection = result.geojson?.[name];
+        const collection = data.geojson[name];
 
-        return Array.isArray(collection?.features)
-            ? collection.features
-            : [];
+        if (
+            !collection ||
+            collection.type !== "FeatureCollection" ||
+            !Array.isArray(collection.features)
+        ) {
+            throw new Error(
+                `GeoJSON ${name} tidak valid atau tidak tersedia.`
+            );
+        }
+
+        return collection.features;
     }
 
-    const volcanoIcon = L.divIcon({
-        className: "volcano-marker",
-        html: "<div>V</div>",
-        iconSize: [25, 25],
-        iconAnchor: [12, 12]
-    });
+    function popup(title, properties = {}) {
+        const rows = Object.entries(properties).map(
+            ([key, value]) =>
+                `${escapeHTML(key)}: ${escapeHTML(value)}`
+        );
 
-    L.marker([latitude, longitude], {
-        icon: volcanoIcon
-    }).bindPopup(
-        `<strong>${escapeHTML(result.volcano_name || "Sumber Erupsi")}</strong>` +
-        `<br>Latitude: ${latitude}` +
-        `<br>Longitude: ${longitude}` +
-        `<br>Elevasi: ${escapeHTML(result.location?.altitude)} m`
-    ).addTo(volcanoLayer);
+        return `<strong>${escapeHTML(title)}</strong><br>` +
+            rows.join("<br>");
+    }
 
-    const trajectories = sampleFeatures(
-        getFeatures("trajectory"),
-        MAX_TRAJECTORIES
-    );
+    try {
 
-    trajectories.forEach(feature => {
-        const coordinates = feature.geometry?.coordinates;
+        if (typeof L === "undefined") {
+            throw new Error("Leaflet gagal dimuat.");
+        }
 
-        if (!Array.isArray(coordinates)) return;
+        const latitude = data.location.latitude;
+        const longitude = data.location.longitude;
 
-        const points = coordinates
-            .filter(c =>
-                Array.isArray(c) &&
-                c.length >= 2 &&
-                Number.isFinite(Number(c[0])) &&
-                Number.isFinite(Number(c[1]))
+        if (!validCoordinate(latitude, longitude)) {
+            throw new Error(
+                "Koordinat sumber erupsi tidak valid."
+            );
+        }
+
+        const allTrajectories = getFeatures("trajectory");
+        const allPoints = getFeatures("points");
+        const allDeposition = getFeatures("deposition");
+        const allGrid = getFeatures("deposition_grid");
+
+        const airbornePoints = allPoints.filter(
+            feature => feature.properties?.deposited === false
+        );
+
+        const trajectories = sampleFeatures(
+            allTrajectories,
+            MAX_TRAJECTORIES
+        );
+
+        const particles = sampleFeatures(
+            airbornePoints,
+            MAX_PARTICLES
+        );
+
+        const depositionPoints = sampleFeatures(
+            allDeposition,
+            MAX_DEPOSITION_POINTS
+        );
+
+        const renderer = L.canvas({
+            padding: 0.5
+        });
+
+        const map = L.map("map", {
+            preferCanvas: true,
+            renderer: renderer,
+            zoomControl: false
+        }).setView(
+            [latitude, longitude],
+            8
+        );
+
+        L.control.zoom({
+            position: "bottomright"
+        }).addTo(map);
+
+        const osm = L.tileLayer(
+            "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+            {
+                attribution: "&copy; OpenStreetMap contributors",
+                maxZoom: 19
+            }
+        ).addTo(map);
+
+        const trajectoryLayer = L.featureGroup();
+        const particleLayer = L.featureGroup();
+        const depositionLayer = L.featureGroup();
+        const depositionGridLayer = L.featureGroup();
+        const volcanoLayer = L.featureGroup();
+
+        const volcanoIcon = L.divIcon({
+            className: "volcano-marker",
+            html: "<div>V</div>",
+            iconSize: [25, 25],
+            iconAnchor: [12, 12]
+        });
+
+        L.marker(
+            [latitude, longitude],
+            { icon: volcanoIcon }
+        ).bindPopup(
+            popup(data.volcano, {
+                latitude: latitude,
+                longitude: longitude,
+                "Elevasi vent (m)": data.location.altitude
+            })
+        ).addTo(volcanoLayer);
+
+        trajectories.forEach(feature => {
+
+            if (feature.geometry?.type !== "LineString") {
+                return;
+            }
+
+            const coordinates = feature.geometry.coordinates;
+
+            if (
+                !Array.isArray(coordinates) ||
+                coordinates.length < 2
+            ) {
+                return;
+            }
+
+            if (!coordinates.every(
+                coordinate =>
+                    Array.isArray(coordinate) &&
+                    validCoordinate(
+                        coordinate[1],
+                        coordinate[0]
+                    )
+            )) {
+                return;
+            }
+
+            const points = coordinates.map(
+                coordinate => [
+                    coordinate[1],
+                    coordinate[0]
+                ]
+            );
+
+            L.polyline(points, {
+                renderer: renderer,
+                color: particleColor(feature.properties),
+                weight: 1.3,
+                opacity: 0.6,
+                interactive: false
+            }).addTo(trajectoryLayer);
+
+        });
+
+        function addPoint(feature, layer, deposited) {
+
+            if (feature.geometry?.type !== "Point") {
+                return;
+            }
+
+            const coordinates = feature.geometry.coordinates;
+
+            if (
+                !Array.isArray(coordinates) ||
+                coordinates.length < 2
+            ) {
+                return;
+            }
+
+            const lat = coordinates[1];
+            const lon = coordinates[0];
+
+            if (!validCoordinate(lat, lon)) {
+                return;
+            }
+
+            const properties = feature.properties || {};
+
+            L.circleMarker([lat, lon], {
+                renderer: renderer,
+                radius: particleRadius(properties) +
+                    (deposited ? 1 : 0),
+                stroke: deposited,
+                color: "#ffffff",
+                weight: 0.7,
+                fillColor: particleColor(properties),
+                fillOpacity: 0.9
+            }).bindPopup(
+                popup(
+                    deposited
+                        ? "Partikel Terdeposisi"
+                        : "Partikel Airborne",
+                    properties
+                )
+            ).addTo(layer);
+
+        }
+
+        particles.forEach(
+            feature => addPoint(
+                feature,
+                particleLayer,
+                false
             )
-            .map(c => [Number(c[1]), Number(c[0])]);
+        );
 
-        if (points.length < 2) return;
+        depositionPoints.forEach(
+            feature => addPoint(
+                feature,
+                depositionLayer,
+                true
+            )
+        );
 
-        L.polyline(points, {
-            renderer: renderer,
-            color: particleColor(feature.properties),
-            weight: 1.5,
-            opacity: 0.65,
-            interactive: false
-        }).addTo(trajectoryLayer);
-    });
+        let maximumDensity = 0;
 
-    const particles = sampleFeatures(
-        getFeatures("points"),
-        MAX_PARTICLES
-    );
+        allGrid.forEach(feature => {
 
-    particles.forEach(feature => {
-        const c = feature.geometry?.coordinates;
+            const density =
+                feature.properties?.deposition_density;
 
-        if (!Array.isArray(c) || c.length < 2) return;
-
-        const lat = Number(c[1]);
-        const lon = Number(c[0]);
-
-        if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
-
-        L.circleMarker([lat, lon], {
-            renderer: renderer,
-            radius: particleRadius(feature.properties),
-            stroke: false,
-            fillColor: particleColor(feature.properties),
-            fillOpacity: 0.9,
-            interactive: false
-        }).addTo(particleLayer);
-    });
-
-    const depositionPoints = sampleFeatures(
-        getFeatures("deposition"),
-        MAX_DEPOSITION_POINTS
-    );
-
-    depositionPoints.forEach(feature => {
-        const c = feature.geometry?.coordinates;
-
-        if (!Array.isArray(c) || c.length < 2) return;
-
-        const lat = Number(c[1]);
-        const lon = Number(c[0]);
-
-        if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
-
-        L.circleMarker([lat, lon], {
-            renderer: renderer,
-            radius: particleRadius(feature.properties) + 1,
-            stroke: true,
-            color: "#ffffff",
-            weight: 0.5,
-            fillColor: particleColor(feature.properties),
-            fillOpacity: 0.85,
-            interactive: false
-        }).addTo(depositionLayer);
-    });
-
-    const depositionGrid = getFeatures("deposition_grid");
-
-    depositionGrid.forEach(feature => {
-        if (!feature.geometry) return;
-
-        L.geoJSON(feature, {
-            renderer: renderer,
-            style: {
-                color: "#64748b",
-                weight: 0.5,
-                fillColor: "#64748b",
-                fillOpacity: 0.18
-            },
-            onEachFeature: (f, layer) => {
-                layer.bindPopup(
-                    popup("Grid Deposisi", f.properties)
+            if (
+                !finiteNumber(density) ||
+                density < 0
+            ) {
+                throw new Error(
+                    "Nilai deposition_density tidak valid."
                 );
             }
-        }).addTo(depositionGridLayer);
-    });
 
-    depositionGridLayer.addTo(map);
-    trajectoryLayer.addTo(map);
-    particleLayer.addTo(map);
+            maximumDensity = Math.max(
+                maximumDensity,
+                density
+            );
 
-    L.control.layers(
-        {
-            "OpenStreetMap": osm
-        },
-        {
-            "Sumber Erupsi": volcanoLayer,
-            "Lintasan Partikel": trajectoryLayer,
-            "Partikel": particleLayer,
-            "Titik Deposisi": depositionLayer,
-            "Grid Deposisi": depositionGridLayer
-        },
-        {
-            position: "bottomleft",
-            collapsed: true
-        }
-    ).addTo(map);
+        });
 
-    const bounds = L.latLngBounds([
-        [latitude, longitude]
-    ]);
+        function densityColor(density) {
 
-    [trajectoryLayer, particleLayer, depositionGridLayer].forEach(group => {
-        group.eachLayer(layer => {
-            if (typeof layer.getBounds === "function") {
-                const b = layer.getBounds();
-                if (b.isValid()) bounds.extend(b);
-            } else if (typeof layer.getLatLng === "function") {
-                bounds.extend(layer.getLatLng());
+            if (maximumDensity === 0) {
+                return densityColors[0];
             }
-        });
-    });
 
-    if (bounds.isValid()) {
-        map.fitBounds(bounds.pad(0.1), {
-            maxZoom: 11
+            const index = Math.min(
+                densityColors.length - 1,
+                Math.floor(
+                    density / maximumDensity *
+                    densityColors.length
+                )
+            );
+
+            return densityColors[index];
+
+        }
+
+        allGrid.forEach(feature => {
+
+            if (feature.geometry?.type !== "Polygon") {
+                return;
+            }
+
+            const properties = feature.properties;
+            const density = properties.deposition_density;
+
+            L.geoJSON(feature, {
+                renderer: renderer,
+                style: {
+                    color: "#64748b",
+                    weight: 0.5,
+                    fillColor: densityColor(density),
+                    fillOpacity: 0.65
+                },
+                onEachFeature: (f, layer) => {
+
+                    layer.bindPopup(
+                        popup("Grid Deposisi", {
+                            "Massa (kg)":
+                                formatNumber(properties.mass),
+
+                            "Luas (m²)":
+                                formatNumber(properties.area),
+
+                            "Muatan (kg/m²)":
+                                formatNumber(density),
+
+                            "Muatan (g/m²)":
+                                formatNumber(density * 1000),
+
+                            "Jumlah partikel":
+                                properties.particle_count
+                        })
+                    );
+
+                }
+            }).addTo(depositionGridLayer);
+
         });
+
+        if (allGrid.length === 0) {
+
+            depositionLegend.textContent =
+                "Tidak terdapat sel deposisi.";
+
+        } else if (maximumDensity === 0) {
+
+            depositionLegend.textContent =
+                "Muatan maksimum: 0 kg/m².";
+
+        } else {
+
+            const interval =
+                maximumDensity / densityColors.length;
+
+            densityColors.forEach((color, index) => {
+
+                const lower = interval * index;
+                const upper = interval * (index + 1);
+
+                const item = document.createElement("div");
+
+                item.className = "deposition-legend-item";
+
+                const swatch = document.createElement("span");
+
+                swatch.className = "deposition-swatch";
+                swatch.style.backgroundColor = color;
+
+                const label = document.createElement("span");
+
+                label.textContent =
+                    `${formatNumber(lower)} – ` +
+                    `${formatNumber(upper)} kg/m²`;
+
+                item.append(swatch, label);
+                depositionLegend.appendChild(item);
+
+            });
+
+        }
+
+        depositionGridLayer.addTo(map);
+        trajectoryLayer.addTo(map);
+        particleLayer.addTo(map);
+        volcanoLayer.addTo(map);
+
+        L.control.layers(
+            {
+                "OpenStreetMap": osm
+            },
+            {
+                "Sumber Erupsi": volcanoLayer,
+                "Lintasan Partikel": trajectoryLayer,
+                "Partikel Airborne": particleLayer,
+                "Titik Deposisi": depositionLayer,
+                "Grid Deposisi": depositionGridLayer
+            },
+            {
+                position: "bottomleft",
+                collapsed: true
+            }
+        ).addTo(map);
+
+        const bounds = L.latLngBounds([
+            [latitude, longitude]
+        ]);
+
+        [
+            trajectoryLayer,
+            particleLayer,
+            depositionLayer,
+            depositionGridLayer
+        ].forEach(group => {
+
+            const groupBounds = group.getBounds();
+
+            if (groupBounds.isValid()) {
+                bounds.extend(groupBounds);
+            }
+
+        });
+
+        if (bounds.isValid()) {
+            map.fitBounds(bounds.pad(0.1), {
+                maxZoom: 11
+            });
+        }
+
+        mapStatistics.textContent =
+            `Lintasan: ${trajectoryLayer.getLayers().length}` +
+            `/${allTrajectories.length} · ` +
+            `Airborne: ${particleLayer.getLayers().length}` +
+            `/${airbornePoints.length} · ` +
+            `Deposisi: ${depositionLayer.getLayers().length}` +
+            `/${allDeposition.length} · ` +
+            `Grid: ${depositionGridLayer.getLayers().length}` +
+            `/${allGrid.length}`;
+
+        setTimeout(
+            () => map.invalidateSize(),
+            250
+        );
+
+        console.info("VADiS result visualization", {
+            totalTrajectories: allTrajectories.length,
+            totalFinalPoints: allPoints.length,
+            airbornePoints: airbornePoints.length,
+            depositionPoints: allDeposition.length,
+            depositionGrid: allGrid.length,
+            maximumDepositionDensity: maximumDensity
+        });
+
+    } catch (error) {
+
+        showError(error.message);
+
     }
 
-    const compassArrow = document.getElementById("compassArrow");
-    const azimuth = Number(result.azimuth);
-
-    if (
-        compassArrow &&
-        result.azimuth != null &&
-        Number.isFinite(azimuth)
-    ) {
-        compassArrow.style.transform = `rotate(${azimuth}deg)`;
-    }
-
-    setTimeout(() => map.invalidateSize(), 250);
-
-    console.info("GeoJSON visualization:", {
-        trajectories: trajectories.length,
-        particles: particles.length,
-        depositionPoints: depositionPoints.length,
-        depositionGrid: depositionGrid.length
-    });
-
-    console.info(
-        "Particle categories:",
-        [...new Set(
-            getFeatures("points").map(
-                f => particleCategory(f.properties)
-            )
-        )]
-    );
 });
 </script>
 

@@ -408,31 +408,6 @@ class MeteorologyService:
             else None
         )
 
-    def horizontal_resolution(self, latitude=None):
-        data = self.load()
-
-        lat_step = self._axis_spacing(data["latitude"])
-        lon_step = self._axis_spacing(data["longitude"])
-
-        if lat_step is None or lon_step is None:
-            raise ValueError(
-                "Grid resolution cannot be determined."
-            )
-
-        latitude = float(
-            latitude
-            if latitude is not None
-            else np.mean(data["latitude"])
-        )
-
-        lat_m = lat_step * 111320.0
-        lon_m = (
-            lon_step * 111320.0
-            * abs(math.cos(math.radians(latitude)))
-        )
-
-        return float(min(lat_m, lon_m))
-
     def domain_radius(self, latitude=None, longitude=None):
         data = self.load()
 
@@ -1149,96 +1124,6 @@ class MeteorologyService:
             "time_index": int(time_index)
         }
 
-    def wind_at_elapsed(
-        self, latitude, longitude,
-        altitude, elapsed_seconds
-    ):
-        info = self.time_information()
-
-        times = np.asarray(
-            info["elapsed_seconds"], dtype=float
-        )
-
-        target = float(elapsed_seconds)
-
-        if not math.isfinite(target):
-            raise ValueError(
-                "Invalid meteorological elapsed time."
-            )
-
-        if target < times[0] or target > times[-1]:
-            raise ValueError(
-                "Time is outside meteorological coverage."
-            )
-
-        upper = int(
-            np.searchsorted(
-                times, target, side="left"
-            )
-        )
-
-        if upper == 0:
-            lower = upper = 0
-
-        elif upper >= len(times):
-            lower = upper = len(times) - 1
-
-        elif times[upper] == target:
-            lower = upper
-
-        else:
-            lower = upper - 1
-
-        a = self.wind_at_altitude(
-            latitude, longitude,
-            altitude, lower
-        )
-
-        if lower == upper:
-            return {
-                **a,
-                "elapsed_seconds": target
-            }
-
-        b = self.wind_at_altitude(
-            latitude, longitude,
-            altitude, upper
-        )
-
-        fraction = (
-            (target - times[lower])
-            / (times[upper] - times[lower])
-        )
-
-        u = (
-            a["u"]
-            + (b["u"] - a["u"]) * fraction
-        )
-
-        v = (
-            a["v"]
-            + (b["v"] - a["v"]) * fraction
-        )
-
-        n2 = (
-            a["brunt_vaisala_squared"]
-            + (
-                b["brunt_vaisala_squared"]
-                - a["brunt_vaisala_squared"]
-            ) * fraction
-        )
-
-        n = math.sqrt(n2) if n2 >= 0 else None
-
-        return {
-            "u": float(u),
-            "v": float(v),
-            "wind_speed": math.hypot(u, v),
-            "brunt_vaisala_squared": float(n2),
-            "brunt_vaisala": n,
-            "altitude": float(altitude),
-            "elapsed_seconds": target
-        }
     def humidity_at_altitude(
         self, latitude, longitude,
         altitude, time_index=0
@@ -1362,42 +1247,6 @@ class MeteorologyService:
         return float(
             a + (b - a) * fraction
         )
-    def dataset_information(self):
-        data = self.load()
-        info = self.time_information()
-
-        return {
-            "file": str(self.file_path),
-            "latitude_count": len(data["latitude"]),
-            "longitude_count": len(data["longitude"]),
-            "pressure_level_count": len(
-                data["pressure_level"]
-            ),
-            "time_count": len(data["times"]),
-            "latitude_min": float(
-                np.min(data["latitude"])
-            ),
-            "latitude_max": float(
-                np.max(data["latitude"])
-            ),
-            "longitude_min": float(
-                np.min(data["longitude"])
-            ),
-            "longitude_max": float(
-                np.max(data["longitude"])
-            ),
-            "pressure_min": float(
-                np.min(data["pressure_level"])
-            ),
-            "pressure_max": float(
-                np.max(data["pressure_level"])
-            ),
-            "interval_hours": info["interval_hours"],
-            "has_relative_humidity": data["rh"] is not None,
-            "relative_humidity_units": (
-                "%" if data["rh"] is not None else None
-            )
-        }
 
     def close(self):
         if self.dataset is not None:

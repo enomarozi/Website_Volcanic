@@ -1,0 +1,636 @@
+{% extends "layouts/base.html" %}
+{% block title %}Manajemen Gunung Api | Volcanic Ash Analysis{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-3">
+
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-3 mb-3">
+        <div>
+            <h4 class="fw-bold mb-1">Manajemen Gunung Api</h4>
+            <p class="text-muted small mb-0">
+                Kelola master data lokasi gunung api untuk simulasi dispersi abu.
+            </p>
+        </div>
+
+        <button type="button"
+                class="btn btn-primary"
+                data-bs-toggle="modal"
+                data-bs-target="#createVolcanoModal">
+            <i class="bi bi-plus-circle me-1"></i>
+            Tambah Gunung
+        </button>
+    </div>
+
+    <div id="volcanoNotification"
+         class="alert d-none"
+         role="alert">
+    </div>
+
+    <div class="card shadow-sm">
+
+        <div class="card-header py-3 d-flex justify-content-between align-items-center">
+            <div>
+                <div class="fw-semibold">Daftar Gunung Api</div>
+                <small class="text-muted">
+                    Master data lokasi simulasi
+                </small>
+            </div>
+
+            <span class="badge text-bg-secondary" id="volcanoCount">
+                {{ volcanoes|length }} gunung
+            </span>
+        </div>
+
+        <div class="card-body border-bottom">
+            <div class="input-group">
+                <span class="input-group-text">
+                    <i class="bi bi-search"></i>
+                </span>
+
+                <input type="search"
+                       class="form-control"
+                       id="volcanoSearch"
+                       placeholder="Cari gunung atau wilayah...">
+            </div>
+        </div>
+
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0"
+                   id="volcanoTable">
+
+                <thead>
+                    <tr>
+                        <th class="ps-3">No</th>
+                        <th>Nama</th>
+                        <th>Wilayah</th>
+                        <th>Lintang</th>
+                        <th>Bujur</th>
+                        <th class="text-end">Elevasi</th>
+                        <th class="text-end pe-3">Aksi</th>
+                    </tr>
+                </thead>
+
+                <tbody id="volcanoTableBody">
+                    {% for volcano in volcanoes %}
+                    <tr class="volcano-row"
+                        data-id="{{ volcano.id }}"
+                        data-name="{{ volcano.name }}"
+                        data-region="{{ volcano.region }}">
+
+                        <td class="ps-3 row-number">
+                            {{ loop.index }}
+                        </td>
+
+                        <td class="fw-semibold">
+                            {{ volcano.name }}
+                        </td>
+
+                        <td>{{ volcano.region }}</td>
+
+                        <td class="text-nowrap">
+                            {{ "%.6f"|format(volcano.latitude) }}°
+                        </td>
+
+                        <td class="text-nowrap">
+                            {{ "%.6f"|format(volcano.longitude) }}°
+                        </td>
+
+                        <td class="text-end text-nowrap">
+                            {{ "{:,.2f}".format(volcano.altitude).rstrip("0").rstrip(".") }} m
+                        </td>
+
+                        <td class="text-end pe-3">
+                            <button type="button"
+                                    class="btn btn-sm btn-outline-danger btn-delete-volcano"
+                                    data-id="{{ volcano.id }}"
+                                    data-name="{{ volcano.name }}"
+                                    title="Hapus Gunung"
+                                    aria-label="Hapus {{ volcano.name }}">
+                                <i class="bi bi-trash"></i>
+                            </button>
+                        </td>
+
+                    </tr>
+                    {% endfor %}
+
+                    <tr id="emptyVolcanoRow"
+                        class="{% if volcanoes %}d-none{% endif %}">
+                        <td colspan="7"
+                            class="text-center text-muted py-4">
+                            Tidak ada data gunung.
+                        </td>
+                    </tr>
+                </tbody>
+
+            </table>
+        </div>
+
+        <div class="card-footer small text-muted">
+            Data gunung digunakan bersama oleh seluruh pengguna.
+            Penghapusan gunung tidak menghapus riwayat simulasi.
+        </div>
+
+    </div>
+</div>
+
+<!-- Modal Create -->
+<div class="modal fade"
+     id="createVolcanoModal"
+     tabindex="-1"
+     aria-labelledby="createVolcanoModalLabel"
+     aria-hidden="true">
+
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+
+            <form id="createVolcanoForm"
+                  method="post"
+                  action="/volcanoes/create">
+
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold"
+                        id="createVolcanoModalLabel">
+                        <i class="bi bi-plus-circle me-2"></i>
+                        Tambah Gunung Api
+                    </h5>
+
+                    <button type="button"
+                            class="btn-close"
+                            data-bs-dismiss="modal"
+                            aria-label="Close">
+                    </button>
+                </div>
+
+                <div class="modal-body">
+
+                    <div id="createVolcanoError"
+                         class="alert alert-danger d-none"
+                         role="alert">
+                    </div>
+
+                    <input type="hidden"
+                           name="csrf_token"
+                           value="{{ csrf_token }}">
+
+                    <div class="mb-3">
+                        <label for="volcanoName"
+                               class="form-label">
+                            Nama Gunung
+                        </label>
+
+                        <input type="text"
+                               class="form-control"
+                               id="volcanoName"
+                               name="name"
+                               maxlength="150"
+                               placeholder="Contoh: Sinabung"
+                               required>
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="volcanoRegion"
+                               class="form-label">
+                            Wilayah
+                        </label>
+
+                        <input type="text"
+                               class="form-control"
+                               id="volcanoRegion"
+                               name="region"
+                               maxlength="150"
+                               placeholder="Contoh: Sumatera Utara"
+                               required>
+                    </div>
+
+                    <div class="row g-3 mb-3">
+
+                        <div class="col-md-6">
+                            <label for="volcanoLatitude"
+                                   class="form-label">
+                                Latitude (°)
+                            </label>
+
+                            <input type="number"
+                                   class="form-control"
+                                   id="volcanoLatitude"
+                                   name="latitude"
+                                   step="any"
+                                   min="-10"
+                                   max="10"
+                                   required>
+
+                            <div class="form-text">
+                                -10 sampai 10
+                            </div>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label for="volcanoLongitude"
+                                   class="form-label">
+                                Longitude (°)
+                            </label>
+
+                            <input type="number"
+                                   class="form-control"
+                                   id="volcanoLongitude"
+                                   name="longitude"
+                                   step="any"
+                                   min="95"
+                                   max="145"
+                                   required>
+
+                            <div class="form-text">
+                                95 sampai 145
+                            </div>
+                        </div>
+
+                    </div>
+
+                    <div class="mb-2">
+                        <label for="volcanoAltitude"
+                               class="form-label">
+                            Elevasi Vent (m AMSL)
+                        </label>
+
+                        <input type="number"
+                               class="form-control"
+                               id="volcanoAltitude"
+                               name="altitude"
+                               step="any"
+                               min="0"
+                               required>
+
+                        <div class="form-text">
+                            Elevasi vent terhadap permukaan laut.
+                        </div>
+                    </div>
+
+                </div>
+
+                <div class="modal-footer">
+                    <button type="button"
+                            class="btn btn-secondary"
+                            data-bs-dismiss="modal">
+                        Batal
+                    </button>
+
+                    <button type="submit"
+                            class="btn btn-primary"
+                            id="createVolcanoBtn">
+                        <i class="bi bi-save me-1"></i>
+                        Simpan
+                    </button>
+                </div>
+
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Delete -->
+<div class="modal fade"
+     id="deleteVolcanoModal"
+     tabindex="-1"
+     aria-labelledby="deleteVolcanoModalLabel"
+     aria-hidden="true">
+
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+
+            <form id="deleteVolcanoForm" method="post">
+
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold"
+                        id="deleteVolcanoModalLabel">
+                        <i class="bi bi-exclamation-triangle text-danger me-2"></i>
+                        Konfirmasi Hapus
+                    </h5>
+
+                    <button type="button"
+                            class="btn-close"
+                            data-bs-dismiss="modal"
+                            aria-label="Close">
+                    </button>
+                </div>
+
+                <div class="modal-body text-center py-4">
+
+                    <div id="deleteVolcanoError"
+                         class="alert alert-danger d-none"
+                         role="alert">
+                    </div>
+
+                    <input type="hidden"
+                           name="csrf_token"
+                           value="{{ csrf_token }}">
+
+                    <i class="bi bi-trash text-danger"
+                       style="font-size: 3rem;">
+                    </i>
+
+                    <p class="mt-3 mb-1 fw-semibold">
+                        Apakah Anda yakin ingin menghapus
+                        <span id="deleteVolcanoName"></span>?
+                    </p>
+
+                    <small class="text-muted">
+                        Gunung akan dihapus dari daftar pilihan simulasi.
+                        Riwayat simulasi tetap tersedia.
+                    </small>
+
+                </div>
+
+                <div class="modal-footer justify-content-center">
+
+                    <button type="button"
+                            class="btn btn-secondary"
+                            data-bs-dismiss="modal">
+                        Tidak
+                    </button>
+
+                    <button type="submit"
+                            class="btn btn-danger"
+                            id="deleteVolcanoBtn">
+                        <i class="bi bi-trash me-1"></i>
+                        Ya, Hapus
+                    </button>
+
+                </div>
+
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+
+    const $id = id => document.getElementById(id);
+
+    const createForm = $id("createVolcanoForm");
+    const deleteForm = $id("deleteVolcanoForm");
+
+    const createButton = $id("createVolcanoBtn");
+    const deleteButton = $id("deleteVolcanoBtn");
+
+    const createModal = bootstrap.Modal.getOrCreateInstance(
+        $id("createVolcanoModal")
+    );
+
+    const deleteModal = bootstrap.Modal.getOrCreateInstance(
+        $id("deleteVolcanoModal")
+    );
+
+    let selectedVolcanoId = null;
+    let submitting = false;
+
+    function showError(elementId, message) {
+        const element = $id(elementId);
+
+        element.textContent = message;
+        element.classList.remove("d-none");
+    }
+
+    function clearError(elementId) {
+        const element = $id(elementId);
+
+        element.textContent = "";
+        element.classList.add("d-none");
+    }
+
+    function showNotification(message, type = "success") {
+        const element = $id("volcanoNotification");
+
+        element.className = `alert alert-${type}`;
+        element.textContent = message;
+    }
+
+    function filterVolcanoes() {
+        const query = $id("volcanoSearch")
+            .value.trim().toLowerCase();
+
+        const rows = document.querySelectorAll(".volcano-row");
+
+        let visible = 0;
+
+        rows.forEach(row => {
+            const text = `${row.dataset.name} ${row.dataset.region}`
+                .toLowerCase();
+
+            const match = text.includes(query);
+
+            row.classList.toggle("d-none", !match);
+
+            if (match) {
+                visible++;
+
+                row.querySelector(".row-number")
+                    .textContent = visible;
+            }
+        });
+
+        $id("volcanoCount").textContent = `${visible} gunung`;
+
+        $id("emptyVolcanoRow").classList.toggle(
+            "d-none",
+            visible > 0
+        );
+    }
+
+    function setLoading(button, loading, label) {
+        button.disabled = loading;
+
+        if (loading) {
+            button.innerHTML =
+                '<span class="spinner-border spinner-border-sm me-2"></span>' +
+                label;
+        } else {
+            button.innerHTML = button.dataset.originalHtml;
+        }
+    }
+
+    createButton.dataset.originalHtml = createButton.innerHTML;
+    deleteButton.dataset.originalHtml = deleteButton.innerHTML;
+
+    async function sendRequest(url, form) {
+        const response = await fetch(url, {
+            method: "POST",
+            credentials: "same-origin",
+            headers: {
+                "Accept": "application/json",
+                "X-Requested-With": "XMLHttpRequest"
+            },
+            body: new FormData(form)
+        });
+
+        if (response.status === 401) {
+            window.location.href = "/login";
+            throw new Error("Sesi login telah berakhir.");
+        }
+
+        const contentType =
+            response.headers.get("content-type") || "";
+
+        if (!contentType.includes("application/json")) {
+            throw new Error("Respons server tidak valid.");
+        }
+
+        const data = await response.json();
+
+        if (!response.ok || !data.success) {
+            throw new Error(
+                data.message ||
+                "Permintaan gagal. Periksa kembali data."
+            );
+        }
+
+        return data;
+    }
+
+    $id("volcanoSearch").addEventListener(
+        "input",
+        filterVolcanoes
+    );
+
+    createForm.addEventListener("submit", async function (event) {
+        event.preventDefault();
+
+        if (submitting) return;
+
+        clearError("createVolcanoError");
+
+        if (!createForm.checkValidity()) {
+            createForm.reportValidity();
+            return;
+        }
+
+        submitting = true;
+
+        setLoading(createButton, true, "Menyimpan...");
+
+        try {
+            const data = await sendRequest(
+                "/volcanoes/create",
+                createForm
+            );
+
+            sessionStorage.setItem(
+                "volcanoNotification",
+                data.message
+            );
+
+            window.location.reload();
+
+        } catch (error) {
+            showError("createVolcanoError", error.message);
+
+        } finally {
+            submitting = false;
+
+            setLoading(createButton, false);
+        }
+    });
+
+    document.querySelectorAll(".btn-delete-volcano")
+        .forEach(button => {
+
+            button.addEventListener("click", function () {
+
+                if (submitting) return;
+
+                selectedVolcanoId = this.dataset.id;
+
+                $id("deleteVolcanoName").textContent =
+                    this.dataset.name;
+
+                clearError("deleteVolcanoError");
+
+                deleteModal.show();
+            });
+        });
+
+    deleteForm.addEventListener("submit", async function (event) {
+        event.preventDefault();
+
+        if (submitting || !selectedVolcanoId) return;
+
+        clearError("deleteVolcanoError");
+
+        submitting = true;
+
+        setLoading(deleteButton, true, "Menghapus...");
+
+        try {
+            const data = await sendRequest(
+                `/volcanoes/${selectedVolcanoId}/delete`,
+                deleteForm
+            );
+
+            sessionStorage.setItem(
+                "volcanoNotification",
+                data.message
+            );
+
+            window.location.reload();
+
+        } catch (error) {
+            showError("deleteVolcanoError", error.message);
+
+        } finally {
+            submitting = false;
+
+            setLoading(deleteButton, false);
+        }
+    });
+
+    $id("createVolcanoModal").addEventListener(
+        "hide.bs.modal",
+        function (event) {
+            if (submitting) event.preventDefault();
+        }
+    );
+
+    $id("deleteVolcanoModal").addEventListener(
+        "hide.bs.modal",
+        function (event) {
+            if (submitting) event.preventDefault();
+        }
+    );
+
+    $id("createVolcanoModal").addEventListener(
+        "hidden.bs.modal",
+        function () {
+            createForm.reset();
+            clearError("createVolcanoError");
+        }
+    );
+
+    $id("deleteVolcanoModal").addEventListener(
+        "hidden.bs.modal",
+        function () {
+            selectedVolcanoId = null;
+            clearError("deleteVolcanoError");
+        }
+    );
+
+    $id("createVolcanoModal").addEventListener(
+        "shown.bs.modal",
+        function () {
+            $id("volcanoName").focus();
+        }
+    );
+
+    const notification = sessionStorage.getItem(
+        "volcanoNotification"
+    );
+
+    if (notification) {
+        showNotification(notification);
+
+        sessionStorage.removeItem("volcanoNotification");
+    }
+
+    filterVolcanoes();
+});
+</script>
+{% endblock %}

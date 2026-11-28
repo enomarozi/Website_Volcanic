@@ -80,14 +80,3 @@ def _interval_hours(times):
         return float(np.median(values))
     except Exception:
         return None
-
-def save_upload(upload_file,destination:Path):
-    destination.parent.mkdir(parents=True,exist_ok=True)
-    with destination.open("wb") as buffer:
-        shutil.copyfileobj(upload_file.file,buffer)
-    return destination
-
-def unique_filename(name:str,prefix:str):
-    stem=Path(name).stem
-    stamp=datetime.utcnow().strftime("%Y%m%d%H%M%S%f")
-    return f"{prefix}_{stamp}_{stem}.nc"

@@ -3,7 +3,10 @@
 {% block title %}Konfigurasi Sumber{% endblock %}
 {% block content %}
 
-{% set dataset_id = request.query_params.get('dataset_id', '') %}
+{% set dataset_id = request.query_params.get(
+        'meteorology_dataset_id',
+        request.query_params.get('dataset_id', '')
+    ) %}
 {% set volcano = request.query_params.get('volcano', '') %}
 {% set latitude = request.query_params.get('latitude', '') %}
 {% set longitude = request.query_params.get('longitude', '') %}
@@ -26,7 +29,41 @@
     </div>
 </div>
 
-<div class="alert alert-danger d-none" id="sourceError"></div>
+{% if request.query_params.get('validation_error') %}
+<div class="alert alert-warning border shadow-sm mb-4"
+     id="backendValidationError" role="alert">
+    <div class="d-flex align-items-start gap-3">
+        <i class="bi bi-exclamation-triangle-fill fs-3"></i>
+        <div class="flex-grow-1">
+            <h5 class="alert-heading mb-2">
+                Tinggi Erupsi Melebihi Cakupan Meteorologi
+            </h5>
+
+            <p class="mb-2">
+                {{ request.query_params.get('validation_error') }}
+            </p>
+
+            <hr>
+
+            <div class="fw-semibold mb-2">
+                Solusi
+            </div>
+
+            <ul class="mb-2">
+                <li>Kurangi tinggi kolom erupsi sesuai batas dataset.</li>
+                <li>Atau gunakan dataset dengan cakupan vertikal lebih tinggi.</li>
+            </ul>
+
+            <small>
+                Parameter sebelumnya tetap dipertahankan.
+                Silakan sesuaikan tinggi kolom erupsi.
+            </small>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+<div class="alert alert-danger d-none" id="sourceError" role="alert"></div>
 
 <form method="get" action="/dispersion" id="sourceForm">
     <input type="hidden" name="meteorology_dataset_id" value="{{ dataset_id }}">
@@ -100,9 +137,12 @@
                         Tinggi Kolom Erupsi (m AGL)
                     </label>
                     <input type="number" class="form-control" id="eruption_height"
-                           name="eruption_height" min="1" step="any"
+                           name="eruption_height" min="0" max="30000" step="any"
                            value="{{ request.query_params.get('eruption_height', '18000') }}"
                            required>
+                    <div class="form-text">
+                        Tinggi kolom erupsi harus > 0 dan maksimal 30.000 meter.
+                    </div>
                 </div>
 
                 <div class="col-md-6">
@@ -110,9 +150,12 @@
                         Durasi Erupsi (jam)
                     </label>
                     <input type="number" class="form-control" id="eruption_duration"
-                           name="eruption_duration" min="0.01" step="any"
+                           name="eruption_duration" min="0" max="72" step="any"
                            value="{{ request.query_params.get('eruption_duration', '2') }}"
                            required>
+                    <div class="form-text">
+                        Durasi erupsi harus > 0 dan maksimal 72 jam.
+                    </div>
                 </div>
 
                 <div class="col-12">
@@ -206,7 +249,6 @@
         </button>
     </div>
 </form>
-
 <script>
 document.addEventListener("DOMContentLoaded", () => {
     const form = document.getElementById("sourceForm");
@@ -214,22 +256,67 @@ document.addEventListener("DOMContentLoaded", () => {
     const durationInput = document.getElementById("eruption_duration");
     const particlesInput = document.getElementById("total_particles");
     const errorBox = document.getElementById("sourceError");
+    const nextButton = document.getElementById("nextButton");
 
     const params = new URLSearchParams(window.location.search);
-    const altitudeRaw = params.get("altitude");
-    const ventAltitude = altitudeRaw === null || altitudeRaw.trim() === ""
-        ? NaN : Number(altitudeRaw);
-
     const previousParams = new URLSearchParams();
 
-    [ "volcano", "latitude", "longitude", "altitude", "dataset_id", "time_index", "start_time" ].forEach(key => {
+    [
+        "name",
+        "eruption_height",
+        "eruption_duration",
+        "total_particles"
+    ].forEach(key => {
+        const value = params.get(key);
+        const field = form.elements.namedItem(key);
+
+        if (field && value !== null && value !== "") {
+            field.value = value;
+        }
+    });
+
+    if (params.has("validation_error")) {
+        heightInput.classList.add("is-invalid");
+        heightInput.setAttribute("aria-invalid", "true");
+
+        heightInput.addEventListener("input", () => {
+            heightInput.classList.remove("is-invalid");
+            heightInput.removeAttribute("aria-invalid");
+        }, { once: true });
+    }
+
+    [
+        "volcano",
+        "latitude",
+        "longitude",
+        "altitude",
+        "dataset_id",
+        "time_index",
+        "start_time"
+    ].forEach(key => {
         if (params.has(key)) {
             previousParams.set(key, params.get(key));
         }
     });
 
+    if (params.has("meteorology_dataset_id")) {
+        previousParams.set(
+            "dataset_id",
+            params.get("meteorology_dataset_id")
+        );
+    }
+
     document.getElementById("previousButton").href =
         "/meteorology/config?" + previousParams.toString();
+
+    function fieldValue(name) {
+        return String(form.elements[name]?.value ?? "").trim();
+    }
+
+    function numericValue(name) {
+        const value = fieldValue(name);
+        return value === "" ? NaN : Number(value);
+    }
 
     function format(value) {
         return Number(value).toLocaleString("id-ID", {
@@ -237,75 +324,194 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     }
 
-    function updateColumnHeight() {
-        const height = Number(heightInput.value);
-
-        document.getElementById("ventHeightText").textContent =
-            Number.isFinite(ventAltitude)
-                ? format(ventAltitude) + " m AMSL" : "—";
-
-        document.getElementById("eruptionHeightText").textContent =
-            Number.isFinite(height) && height > 0
-                ? format(height) + " m AGL" : "—";
-
-        document.getElementById("columnTopText").textContent =
-            Number.isFinite(ventAltitude) &&
-            Number.isFinite(height) && height > 0
-                ? format(ventAltitude + height) + " m AMSL" : "—";
-    }
-
     function showError(message) {
         errorBox.textContent = message;
         errorBox.classList.remove("d-none");
-        errorBox.scrollIntoView({ behavior: "smooth", block: "center" });
+        errorBox.scrollIntoView({
+            behavior: "smooth",
+            block: "center"
+        });
+    }
+
+    function clearError() {
+        errorBox.textContent = "";
+        errorBox.classList.add("d-none");
+    }
+
+    function validateContext() {
+        const datasetId = numericValue("meteorology_dataset_id");
+        const volcano = fieldValue("volcano");
+        const latitude = numericValue("latitude");
+        const longitude = numericValue("longitude");
+        const altitude = numericValue("altitude");
+        const timeIndex = numericValue("time_index");
+        const startTime = fieldValue("start_time");
+
+        if (!Number.isInteger(datasetId) || datasetId <= 0) {
+            return "Dataset meteorologi belum dipilih.";
+        }
+
+        if (!volcano) {
+            return "Gunung api belum dipilih.";
+        }
+
+        if (
+            !Number.isFinite(latitude) ||
+            latitude < -10 ||
+            latitude > 10
+        ) {
+            return "Latitude harus berada antara -10 dan 10 derajat.";
+        }
+
+        if (
+            !Number.isFinite(longitude) ||
+            longitude < 95 ||
+            longitude > 145
+        ) {
+            return "Longitude harus berada antara 95 dan 145 derajat.";
+        }
+
+        if (
+            !Number.isFinite(altitude) ||
+            altitude < 0
+        ) {
+            return "Elevasi vent harus lebih besar atau sama dengan nol.";
+        }
+
+        if (
+            !Number.isInteger(timeIndex) ||
+            timeIndex < 0
+        ) {
+            return "Time index meteorologi tidak valid.";
+        }
+
+        if (
+            !startTime ||
+            !/(?:Z|[+-]\d{2}:\d{2})$/i.test(startTime) ||
+            !Number.isFinite(Date.parse(startTime))
+        ) {
+            return "Waktu awal erupsi tidak valid atau tidak memiliki timezone.";
+        }
+
+        return null;
+    }
+
+    function validateSource() {
+        const name = fieldValue("name");
+        const height = numericValue("eruption_height");
+        const duration = numericValue("eruption_duration");
+        const particles = numericValue("total_particles");
+
+        if (!name || name.length > 150) {
+            return "Nama simulasi harus diisi dan maksimal 150 karakter.";
+        }
+
+        if (
+            !Number.isFinite(height) ||
+            height <= 0 ||
+            height > 30000
+        ) {
+            return "Tinggi kolom erupsi harus > 0 dan <= 30.000 meter.";
+        }
+
+        if (
+            !Number.isFinite(duration) ||
+            duration <= 0 ||
+            duration > 72
+        ) {
+            return "Durasi erupsi harus > 0 dan <= 72 jam.";
+        }
+
+        if (
+            !Number.isInteger(particles) ||
+            particles < 1 ||
+            particles > 1000000
+        ) {
+            return "Jumlah partikel harus antara 1 dan 1.000.000.";
+        }
+
+        return null;
+    }
+
+    function updateColumnHeight() {
+        const altitude = numericValue("altitude");
+        const height = numericValue("eruption_height");
+
+        const validAltitude =
+            Number.isFinite(altitude) &&
+            altitude >= 0;
+
+        const validHeight =
+            Number.isFinite(height) &&
+            height > 0 &&
+            height <= 30000;
+
+        document.getElementById("ventHeightText").textContent =
+            validAltitude
+                ? format(altitude) + " m AMSL"
+                : "—";
+
+        document.getElementById("eruptionHeightText").textContent =
+            validHeight
+                ? format(height) + " m AGL"
+                : "—";
+
+        document.getElementById("columnTopText").textContent =
+            validAltitude && validHeight
+                ? format(altitude + height) + " m AMSL"
+                : "—";
+    }
+
+    function updateContextStatus() {
+        const error = validateContext();
+
+        nextButton.disabled = Boolean(error);
+
+        if (error) {
+            showError(
+                error + " Kembali ke konfigurasi meteorologi."
+            );
+        } else {
+            clearError();
+        }
     }
 
     form.addEventListener("submit", event => {
-        errorBox.classList.add("d-none");
+        clearError();
 
-        const datasetId = Number(
-            form.elements["meteorology_dataset_id"].value
-        );
-        const latitude = Number(form.elements["latitude"].value);
-        const longitude = Number(form.elements["longitude"].value);
-        const height = Number(heightInput.value);
-        const duration = Number(durationInput.value);
-        const particles = Number(particlesInput.value);
+        const error =
+            validateContext() ||
+            validateSource();
 
-        if (!Number.isInteger(datasetId) || datasetId <= 0) {
+        if (error) {
             event.preventDefault();
-            showError("Dataset meteorologi belum dipilih.");
-            return;
-        }
-
-        if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
-            !Number.isFinite(longitude) || longitude < -180 || longitude > 180 ||
-            !Number.isFinite(ventAltitude)) {
-            event.preventDefault();
-            showError("Koordinat atau elevasi vent tidak valid.");
-            return;
-        }
-
-        if (!Number.isFinite(height) || height <= 0) {
-            event.preventDefault();
-            showError("Tinggi kolom erupsi harus lebih besar dari nol.");
-            return;
-        }
-
-        if (!Number.isFinite(duration) || duration <= 0) {
-            event.preventDefault();
-            showError("Durasi erupsi harus lebih besar dari nol.");
-            return;
-        }
-
-        if (!Number.isInteger(particles) || particles < 1 || particles > 1000000) {
-            event.preventDefault();
-            showError("Jumlah partikel harus antara 1 dan 1.000.000.");
+            showError(error);
         }
     });
 
-    heightInput.addEventListener("input", updateColumnHeight);
+    heightInput.addEventListener("input", () => {
+        updateColumnHeight();
+        updateContextStatus();
+    });
+
+    durationInput.addEventListener("input", updateContextStatus);
+    particlesInput.addEventListener("input", updateContextStatus);
+
+    form.elements["name"].addEventListener(
+        "input",
+        updateContextStatus
+    );
+
     updateColumnHeight();
+    updateContextStatus();
+
+    if (params.has("validation_error")) {
+        document.getElementById("backendValidationError")
+            ?.scrollIntoView({
+                behavior: "smooth",
+                block: "center"
+            });
+    }
 });
 </script>
 

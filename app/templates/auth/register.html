@@ -1,0 +1,255 @@
+{% extends "layouts/auth.html" %}
+{% block content %}
+<div class="min-vh-100 d-flex align-items-center justify-content-center py-5">
+    <div class="container">
+        <div class="row justify-content-center">
+            <div class="col-sm-10 col-md-8 col-lg-5">
+                <div class="card border-0 shadow-sm">
+                    <div class="card-body p-4 p-lg-5">
+
+                        <div class="text-center mb-4">
+                            <h3 class="fw-bold mb-1">Create Account</h3>
+                            <p class="text-body-secondary mb-0">
+                                Volcanic Ash Dispersion Simulation
+                            </p>
+                        </div>
+
+                        {% if error %}
+                        <div class="alert alert-danger" role="alert">
+                            {{ error }}
+                        </div>
+                        {% endif %}
+
+                        <form method="post" action="/register" id="registerForm">
+
+                            <input type="hidden"
+                                   name="csrf_token"
+                                   value="{{ csrf_token }}">
+
+                            <div class="mb-3">
+                                <label class="form-label" for="full_name">
+                                    Nama Lengkap
+                                </label>
+                                <input class="form-control"
+                                       type="text"
+                                       id="full_name"
+                                       name="full_name"
+                                       value="{{ values.get('full_name', '') }}"
+                                       placeholder="Masukkan nama lengkap"
+                                       maxlength="150"
+                                       autocomplete="name"
+                                       required>
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="form-label" for="email">
+                                    Email
+                                </label>
+                                <input class="form-control"
+                                       type="email"
+                                       id="email"
+                                       name="email"
+                                       value="{{ values.get('email', '') }}"
+                                       placeholder="nama@example.com"
+                                       maxlength="255"
+                                       autocomplete="email"
+                                       required>
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="form-label" for="username">
+                                    Username
+                                </label>
+                                <input class="form-control"
+                                       type="text"
+                                       id="username"
+                                       name="username"
+                                       value="{{ values.get('username', '') }}"
+                                       placeholder="Masukkan username"
+                                       minlength="3"
+                                       maxlength="50"
+                                       pattern="[a-zA-Z0-9_.\-]{3,50}"
+                                       autocomplete="username"
+                                       autocapitalize="none"
+                                       spellcheck="false"
+                                       required>
+                                <div class="form-text">
+                                    3–50 karakter: huruf, angka, titik,
+                                    underscore, atau tanda hubung.
+                                </div>
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="form-label" for="password">
+                                    Password
+                                </label>
+
+                                <div class="input-group">
+                                    <input class="form-control"
+                                           type="password"
+                                           id="password"
+                                           name="password"
+                                           placeholder="Masukkan password"
+                                           minlength="8"
+                                           maxlength="128"
+                                           autocomplete="new-password"
+                                           required>
+
+                                    <button class="btn btn-outline-secondary"
+                                            type="button"
+                                            data-password-target="password"
+                                            aria-label="Tampilkan password"
+                                            aria-pressed="false">
+                                        Show
+                                    </button>
+                                </div>
+
+                                <div class="form-text">
+                                    Minimal 8 karakter.
+                                </div>
+                            </div>
+
+                            <div class="mb-4">
+                                <label class="form-label" for="confirm_password">
+                                    Konfirmasi Password
+                                </label>
+
+                                <div class="input-group">
+                                    <input class="form-control"
+                                           type="password"
+                                           id="confirm_password"
+                                           name="confirm_password"
+                                           placeholder="Masukkan ulang password"
+                                           minlength="8"
+                                           maxlength="128"
+                                           autocomplete="new-password"
+                                           required>
+
+                                    <button class="btn btn-outline-secondary"
+                                            type="button"
+                                            data-password-target="confirm_password"
+                                            aria-label="Tampilkan konfirmasi password"
+                                            aria-pressed="false">
+                                        Show
+                                    </button>
+                                </div>
+
+                                <div class="text-danger small mt-1 d-none"
+                                     id="passwordError"
+                                     role="alert">
+                                    Konfirmasi password tidak sesuai.
+                                </div>
+                            </div>
+
+                            <button class="btn btn-primary w-100 py-2"
+                                    type="submit"
+                                    id="registerButton">
+                                Daftar Akun
+                            </button>
+
+                        </form>
+
+                        <hr class="my-4">
+
+                        <div class="text-center small">
+                            Sudah memiliki akun?
+                            <a href="/login"
+                               class="text-decoration-none fw-semibold">
+                                Login
+                            </a>
+                        </div>
+
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    const form = document.getElementById("registerForm");
+    const username = document.getElementById("username");
+    const password = document.getElementById("password");
+    const confirmation = document.getElementById("confirm_password");
+    const passwordError = document.getElementById("passwordError");
+    const button = document.getElementById("registerButton");
+
+    const originalButtonHTML = button.innerHTML;
+    let submitting = false;
+
+    function validatePassword() {
+        const mismatch =
+            confirmation.value !== "" &&
+            password.value !== confirmation.value;
+
+        confirmation.setCustomValidity(
+            mismatch ? "Konfirmasi password tidak sesuai." : ""
+        );
+
+        confirmation.classList.toggle("is-invalid", mismatch);
+        passwordError.classList.toggle("d-none", !mismatch);
+
+        return !mismatch;
+    }
+
+    username.addEventListener("input", () => {
+        username.value = username.value.toLowerCase();
+    });
+
+    password.addEventListener("input", validatePassword);
+    confirmation.addEventListener("input", validatePassword);
+
+    document.querySelectorAll("[data-password-target]")
+        .forEach(toggle => {
+            toggle.addEventListener("click", () => {
+                const input = document.getElementById(
+                    toggle.dataset.passwordTarget
+                );
+
+                const visible = input.type === "password";
+
+                input.type = visible ? "text" : "password";
+                toggle.textContent = visible ? "Hide" : "Show";
+
+                toggle.setAttribute(
+                    "aria-pressed",
+                    String(visible)
+                );
+
+                toggle.setAttribute(
+                    "aria-label",
+                    visible ? "Sembunyikan password" : "Tampilkan password"
+                );
+            });
+        });
+
+    form.addEventListener("submit", event => {
+        if (submitting) {
+            event.preventDefault();
+            return;
+        }
+
+        if (!validatePassword() || !form.checkValidity()) {
+            event.preventDefault();
+            form.reportValidity();
+            return;
+        }
+
+        submitting = true;
+        button.disabled = true;
+
+        button.innerHTML =
+            '<span class="spinner-border spinner-border-sm me-2"></span>' +
+            'Memproses registrasi...';
+    });
+
+    window.addEventListener("pageshow", () => {
+        submitting = false;
+        button.disabled = false;
+        button.innerHTML = originalButtonHTML;
+        validatePassword();
+    });
+});
+</script>
+{% endblock %}

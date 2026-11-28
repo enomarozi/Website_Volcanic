@@ -6,28 +6,148 @@
             <div class="col-sm-10 col-md-6 col-lg-4">
                 <div class="card border-0 shadow-sm">
                     <div class="card-body p-4 p-lg-5">
+
                         <div class="text-center mb-4">
                             <h3 class="fw-bold mb-1">Sign In</h3>
-                            <p class="text-body-secondary mb-0">Volcanic Ash Dispersion Simulation</p>
+                            <p class="text-body-secondary mb-0">
+                                Volcanic Ash Dispersion Simulation
+                            </p>
                         </div>
-                        {% if error %}
-                        <div class="alert alert-danger">{{ error }}</div>
+
+                        {% if success %}
+                        <div class="alert alert-success" role="alert">
+                            {{ success }}
+                        </div>
                         {% endif %}
-                        <form method="post" action="/login">
+
+                        {% if error %}
+                        <div class="alert alert-danger" role="alert">
+                            {{ error }}
+                        </div>
+                        {% endif %}
+
+                        <form method="post" action="/login" id="loginForm">
+
                             <div class="mb-3">
-                                <label class="form-label">Username</label>
-                                <input class="form-control" name="username" required autocomplete="username">
+                                <label class="form-label" for="username">
+                                    Username
+                                </label>
+
+                                <input class="form-control"
+                                       type="text"
+                                       id="username"
+                                       name="username"
+                                       value="{{ username|default('') }}"
+                                       placeholder="Masukkan username"
+                                       maxlength="100"
+                                       autocomplete="username"
+                                       autocapitalize="none"
+                                       spellcheck="false"
+                                       required>
                             </div>
+
                             <div class="mb-4">
-                                <label class="form-label">Password</label>
-                                <input class="form-control" type="password" name="password" required autocomplete="current-password">
+                                <label class="form-label" for="password">
+                                    Password
+                                </label>
+
+                                <div class="input-group">
+                                    <input class="form-control"
+                                           type="password"
+                                           id="password"
+                                           name="password"
+                                           placeholder="Masukkan password"
+                                           autocomplete="current-password"
+                                           required>
+
+                                    <button class="btn btn-outline-secondary"
+                                            type="button"
+                                            id="togglePassword"
+                                            aria-label="Tampilkan password"
+                                            aria-pressed="false">
+                                        Show
+                                    </button>
+                                </div>
                             </div>
-                            <button class="btn btn-primary w-100 py-2" type="submit">Login</button>
+
+                            <button class="btn btn-primary w-100 py-2"
+                                    type="submit"
+                                    id="loginButton">
+                                Login
+                            </button>
+
                         </form>
+
+                        <hr class="my-4">
+
+                        <div class="text-center small">
+                            Belum memiliki akun?
+                            <a href="/register"
+                               class="text-decoration-none fw-semibold">
+                                Daftar Akun
+                            </a>
+                        </div>
+
                     </div>
                 </div>
             </div>
         </div>
     </div>
 </div>
+
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    const form = document.getElementById("loginForm");
+    const password = document.getElementById("password");
+    const toggle = document.getElementById("togglePassword");
+    const button = document.getElementById("loginButton");
+
+    const originalButtonHTML = button.innerHTML;
+    let submitting = false;
+
+    toggle.addEventListener("click", () => {
+        const visible = password.type === "password";
+
+        password.type = visible ? "text" : "password";
+        toggle.textContent = visible ? "Hide" : "Show";
+
+        toggle.setAttribute("aria-pressed", String(visible));
+        toggle.setAttribute(
+            "aria-label",
+            visible ? "Sembunyikan password" : "Tampilkan password"
+        );
+    });
+
+    form.addEventListener("submit", event => {
+        if (submitting) {
+            event.preventDefault();
+            return;
+        }
+
+        if (!form.checkValidity()) {
+            event.preventDefault();
+            form.reportValidity();
+            return;
+        }
+
+        submitting = true;
+        button.disabled = true;
+
+        button.innerHTML =
+            '<span class="spinner-border spinner-border-sm me-2"></span>' +
+            'Memproses login...';
+    });
+
+    window.addEventListener("pageshow", () => {
+        submitting = false;
+        button.disabled = false;
+        button.innerHTML = originalButtonHTML;
+
+        password.type = "password";
+        toggle.textContent = "Show";
+        toggle.setAttribute("aria-pressed", "false");
+        toggle.setAttribute("aria-label", "Tampilkan password");
+    });
+});
+</script>
 {% endblock %}

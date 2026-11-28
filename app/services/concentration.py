@@ -8,16 +8,28 @@ class ConcentrationService:
         self.earth_radius = float(earth_radius)
         self.default_dz = float(default_dz)
 
-        if self.earth_radius <= 0 or self.default_dz <= 0:
-            raise ValueError("Earth radius and vertical resolution must be positive.")
+        if not all(
+            math.isfinite(x) and x > 0
+            for x in (self.earth_radius, self.default_dz)
+        ):
+            raise ValueError("Earth radius and vertical resolution must be finite and positive.")
 
     def cell_area(self, latitude, dlat=0.1, dlon=0.1):
         latitude = float(latitude)
         dlat = float(dlat)
         dlon = float(dlon)
 
-        if dlat <= 0 or dlon <= 0:
-            raise ValueError("Grid resolution must be positive.")
+        if not math.isfinite(latitude) or not -90.0 < latitude < 90.0:
+            raise ValueError("Latitude must be finite and between -90 and 90 degrees.")
+
+        if not all(
+            math.isfinite(x) and x > 0
+            for x in (dlat, dlon)
+        ):
+            raise ValueError("Grid resolution must be finite and positive.")
+
+        if abs(latitude) + dlat / 2.0 > 90.0 or dlon > 360.0:
+            raise ValueError("Grid boundaries exceed geographic limits.")
 
         phi = math.radians(latitude)
         dphi = math.radians(dlat)
@@ -30,11 +42,11 @@ class ConcentrationService:
             * dlambda
         )
 
-    def cell_volume(self, latitude, dlat=0.1, dlon=0.1, dz=None):
+    def cell_volume(self, latitude, dlat=0.25, dlon=0.25, dz=None):
         dz = self.default_dz if dz is None else float(dz)
 
-        if dz <= 0:
-            raise ValueError("Vertical grid size must be positive.")
+        if not math.isfinite(dz) or dz <= 0:
+            raise ValueError("Vertical grid size must be finite and positive.")
 
         return self.cell_area(latitude, dlat, dlon) * dz
 
@@ -365,16 +377,23 @@ class ConcentrationService:
         dlon=0.1,
         latitude=0.0
     ):
-        length_km = (
-            max(float(mean_wind_speed), 0.0)
-            * max(float(duration), 0.0)
-            / 1000.0
-        )
+        mean_wind_speed = float(mean_wind_speed)
+        duration = float(duration)
 
-        footprint_km2 = (
-            length_km
-            * max(float(plume_width_km), 0.0)
-        )
+        if not math.isfinite(mean_wind_speed) or mean_wind_speed < 0.0:
+            raise ValueError("Mean wind speed must be finite and non-negative.")
+
+        if not math.isfinite(duration) or duration < 0.0:
+            raise ValueError("Duration must be finite and non-negative.")
+
+        length_km = mean_wind_speed * duration / 1000.0
+
+        plume_width_km = float(plume_width_km)
+
+        if not math.isfinite(plume_width_km) or plume_width_km < 0.0:
+            raise ValueError("Plume width must be finite and non-negative.")
+
+        footprint_km2 = length_km * plume_width_km
 
         cell_km2 = (
             self.cell_area(latitude, dlat, dlon)
@@ -383,7 +402,7 @@ class ConcentrationService:
 
         return {
             "plume_length_km": length_km,
-            "plume_width_km": float(plume_width_km),
+            "plume_width_km": plume_width_km,
             "footprint_km2": footprint_km2,
             "cell_area_km2": cell_km2,
             "estimated_affected_cells": (

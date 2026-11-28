@@ -26,9 +26,9 @@
 <div class="alert alert-danger d-none" id="pageError"></div>
 
 <input type="hidden" id="volcano" value="{{ volcano or '' }}">
-<input type="hidden" id="latitude" value="{{ latitude or '' }}">
-<input type="hidden" id="longitude" value="{{ longitude or '' }}">
-<input type="hidden" id="altitude" value="{{ altitude or '' }}">
+<input type="hidden" id="latitude" value="{{ latitude if latitude is not none else '' }}">
+<input type="hidden" id="longitude" value="{{ longitude if longitude is not none else '' }}">
+<input type="hidden" id="altitude" value="{{ altitude if altitude is not none else '' }}">
 
 <div class="card shadow-sm mb-4">
     <div class="card-header bg-white py-3">
@@ -606,8 +606,9 @@ document.addEventListener("DOMContentLoaded", () => {
         updateNext();
     }
 
-    async function loadDataset( id, index = 0, reloadTimes = true, requestedStartTime = "" ) {
+    async function loadDataset(id, index = 0, reloadTimes = true, requestedStartTime = "") {
         const currentVersion = ++version;
+
         resetData();
         clearError();
 
@@ -619,8 +620,34 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         try {
-            if (!lat || !lon || !altitude) {
-                throw new Error("Koordinat gunung belum lengkap. Kembali ke Dashboard.");
+            const latitudeValue = Number(lat);
+            const longitudeValue = Number(lon);
+            const altitudeValue = Number(altitude);
+
+            if (
+                String(volcano).trim() === "" ||
+                String(lat).trim() === "" ||
+                String(lon).trim() === "" ||
+                String(altitude).trim() === "" ||
+                !Number.isFinite(latitudeValue) ||
+                !Number.isFinite(longitudeValue) ||
+                !Number.isFinite(altitudeValue)
+            ) {
+                throw new Error(
+                    "Lokasi gunung belum dikonfigurasi. Silakan kembali ke Dashboard."
+                );
+            }
+
+            if (
+                latitudeValue < -10 ||
+                latitudeValue > 10 ||
+                longitudeValue < 95 ||
+                longitudeValue > 145 ||
+                altitudeValue < 0
+            ) {
+                throw new Error(
+                    "Koordinat atau elevasi gunung berada di luar batas konfigurasi."
+                );
             }
 
             const params = new URLSearchParams({
@@ -662,8 +689,6 @@ document.addEventListener("DOMContentLoaded", () => {
             timeSelect.value = String(data.lower_time_index);
             timeSelect.disabled = false;
 
-            resolvedStartTime = data.start_time;
-
             startTimeInput.min = String(data.times[0])
                 .replace(" ", "T").slice(0, 19);
 
@@ -674,6 +699,38 @@ document.addEventListener("DOMContentLoaded", () => {
                 .replace(" ", "T").slice(0, 19);
 
             startTimeInput.disabled = false;
+
+            const parseUTC = value => {
+                const normalized = String(value).trim().replace(" ", "T");
+
+                return Date.parse(
+                    /(?:Z|[+-]\d{2}:\d{2})$/i.test(normalized)
+                        ? normalized
+                        : normalized + "Z"
+                );
+            };
+
+            const firstTime = parseUTC(data.times[0]);
+            const lastTime = parseUTC(data.times[data.times.length - 1]);
+            const selectedTime = parseUTC(data.start_time);
+
+            if (
+                !Number.isFinite(firstTime) ||
+                !Number.isFinite(lastTime) ||
+                !Number.isFinite(selectedTime)
+            ) {
+                throw new Error(
+                    "Informasi waktu meteorologi tidak valid."
+                );
+            }
+
+            if (selectedTime < firstTime || selectedTime >= lastTime) {
+                throw new Error(
+                    "Waktu awal erupsi harus memiliki sisa cakupan meteorologi."
+                );
+            }
+
+            resolvedStartTime = data.start_time;
 
             const fraction = Number(data.time_fraction);
 
@@ -696,13 +753,20 @@ document.addEventListener("DOMContentLoaded", () => {
             updateNext();
         } catch (error) {
             if (currentVersion !== version) return;
+
             datasetReady = false;
             surfaceReady = false;
             terrainReady = false;
-            timeSelect.disabled = reloadTimes;
-            startTimeInput.disabled = reloadTimes;
             resolvedStartTime = "";
+
+            const hasTimes = Array.from(timeSelect.options)
+                .some(option => option.value !== "");
+
+            timeSelect.disabled = !hasTimes;
+            startTimeInput.disabled = !hasTimes;
+
             showError(error.message);
+            updateNext();
         }
     }
 

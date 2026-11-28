@@ -4,8 +4,8 @@ import numpy as np
 class DepositionGridService:
     def __init__(self, cell_size=0.01):
         self.cell_size = float(cell_size)
-        if self.cell_size <= 0.0:
-            raise ValueError("cell_size must be greater than zero.")
+        if not math.isfinite(self.cell_size) or not 0.0 < self.cell_size <= 180.0:
+            raise ValueError("cell_size must be finite and between 0 and 180 degrees.")
 
     def _grid_index(self, latitude, longitude, min_latitude, min_longitude):
         row = int(math.floor((float(latitude) - min_latitude) / self.cell_size))
@@ -18,10 +18,19 @@ class DepositionGridService:
         return latitude, longitude
 
     def _cell_area(self, latitude):
+        latitude = float(latitude)
+
+        if not math.isfinite(latitude) or not -90.0 < latitude < 90.0:
+            raise ValueError("Latitude must be finite and between -90 and 90 degrees.")
+
+        if abs(latitude) + self.cell_size / 2.0 > 90.0:
+            raise ValueError("Grid boundaries exceed geographic limits.")
+
         radius = 6371000.0
-        lat1 = math.radians(float(latitude) - self.cell_size / 2.0)
-        lat2 = math.radians(float(latitude) + self.cell_size / 2.0)
+        lat1 = math.radians(latitude - self.cell_size / 2.0)
+        lat2 = math.radians(latitude + self.cell_size / 2.0)
         lon_width = math.radians(self.cell_size)
+
         return abs(radius ** 2 * (math.sin(lat2) - math.sin(lat1)) * lon_width)
 
     def accumulate(self, deposition_records):
@@ -76,8 +85,4 @@ class DepositionGridService:
         cols = max((cell["col"] for cell in output_cells), default=-1) + 1
 
         return {"cell_size": self.cell_size, "min_latitude": float(min_latitude), "max_latitude": float(max_latitude), "min_longitude": float(min_longitude), "max_longitude": float(max_longitude), "rows": int(rows), "cols": int(cols), "total_deposited_mass": total_deposited_mass, "cells": output_cells, "geojson": {"type": "FeatureCollection", "features": features}}
-
-    def from_dispersion(self, dispersion_result):
-        if not isinstance(dispersion_result, dict):
-            raise TypeError("dispersion_result must be a dictionary.")
-        return self.accumulate(dispersion_result.get("deposition_records", []))
+    

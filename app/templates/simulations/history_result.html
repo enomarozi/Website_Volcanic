@@ -1,16 +1,51 @@
 {% extends "layouts/base.html" %}
 {% block title %}Simulation Result - {{ simulation.name }}{% endblock %}
+
+{% set cfg = configuration.config %}
+{% set turbulence = cfg["turbulence"] %}
+
+{% macro parameter(key, label, unit="") %}
+    {% set value = cfg[key] %}
+    <div class="col-md-3">
+        <small class="text-muted">{{ label }}</small>
+        <div class="fw-semibold"
+             data-config-field="{{ key }}"
+             data-available="{{ 'true' if value is not none else 'false' }}">
+            {% if value is not none %}
+                {{ value }}{% if unit %} {{ unit }}{% endif %}
+            {% else %}
+                <span class="text-muted">Not Applicable</span>
+            {% endif %}
+        </div>
+    </div>
+{% endmacro %}
+
+{% macro turbulence_parameter(key, label, unit="") %}
+    <div class="col-md-3">
+        <small class="text-muted">{{ label }}</small>
+        <div class="fw-semibold"
+             data-turbulence-field="{{ key }}"
+             data-available="true">
+            {{ turbulence[key] }}{% if unit %} {{ unit }}{% endif %}
+        </div>
+    </div>
+{% endmacro %}
+
 {% block content %}
+
 <div class="container-fluid py-4">
+
     <div class="d-flex justify-content-between align-items-center mb-4">
         <div>
             <h3 class="mb-1">Simulation Result</h3>
             <div class="text-muted">{{ simulation.name }}</div>
         </div>
+
         <div class="d-flex gap-2">
             <a href="/reports/{{ simulation.id }}/csv" class="btn btn-success">
                 <i class="bi bi-download me-1"></i> Export CSV
             </a>
+
             <a href="/dashboard" class="btn btn-outline-secondary">
                 <i class="bi bi-arrow-left me-1"></i> Dashboard
             </a>
@@ -18,13 +53,27 @@
     </div>
 
     <div class="card shadow-sm mb-4">
-        <div class="card-header fw-semibold">Simulation Information</div>
+        <div class="card-header fw-semibold">
+            Simulation Information
+        </div>
+
         <div class="card-body">
             <div class="row g-3">
+
                 <div class="col-md-4">
                     <small class="text-muted">Simulation ID</small>
-                    <div class="fw-semibold">#{{ simulation.id }}</div>
+                    <div class="fw-semibold">
+                        #{{ simulation.id }}
+                    </div>
                 </div>
+
+                <div class="col-md-4">
+                    <small class="text-muted">Meteorology Dataset ID</small>
+                    <div class="fw-semibold">
+                        #{{ configuration.meteorology_dataset_id }}
+                    </div>
+                </div>
+
                 <div class="col-md-4">
                     <small class="text-muted">Status</small>
                     <div>
@@ -35,141 +84,234 @@
                         {% elif simulation.status == "running" %}
                             <span class="badge bg-primary">Running</span>
                         {% else %}
-                            <span class="badge bg-secondary">{{ simulation.status|title }}</span>
+                            <span class="badge bg-secondary">
+                                {{ simulation.status|title }}
+                            </span>
                         {% endif %}
                     </div>
                 </div>
+
                 <div class="col-md-4">
                     <small class="text-muted">Created At</small>
-                    <div>{{ simulation.created_at.strftime("%d %b %Y %H:%M") if simulation.created_at else "-" }}</div>
+                    <div>
+                        {{ simulation.created_at.strftime("%d %b %Y %H:%M") if simulation.created_at else "-" }}
+                    </div>
                 </div>
+
                 <div class="col-md-4">
                     <small class="text-muted">Completed At</small>
-                    <div>{{ simulation.completed_at.strftime("%d %b %Y %H:%M") if simulation.completed_at else "-" }}</div>
+                    <div>
+                        {{ simulation.completed_at.strftime("%d %b %Y %H:%M") if simulation.completed_at else "-" }}
+                    </div>
                 </div>
+
                 <div class="col-md-4">
-                    <small class="text-muted">Latitude</small>
-                    <div>{{ simulation.latitude }}</div>
+                    <small class="text-muted">Configuration Source</small>
+                    <div id="configurationSource"
+                         data-source="{{ configuration.source }}">
+                        <span class="badge bg-success">
+                            JSON Configuration
+                        </span>
+                    </div>
                 </div>
-                <div class="col-md-4">
-                    <small class="text-muted">Longitude</small>
-                    <div>{{ simulation.longitude }}</div>
-                </div>
+
             </div>
         </div>
     </div>
 
     <div class="card shadow-sm mb-4">
-        <div class="card-header fw-semibold">Simulation Parameters</div>
+        <div class="card-header fw-semibold">
+            Simulation Configuration
+        </div>
+
         <div class="card-body">
             <div class="row g-3">
-                <div class="col-md-3">
-                    <small class="text-muted">Altitude</small>
-                    <div>{{ "%.2f"|format(simulation.altitude) }} m</div>
+
+                <div class="col-md-4">
+                    <small class="text-muted">Schema Version</small>
+                    <div id="configurationSchemaVersion">
+                        {{ configuration.schema_version }}
+                    </div>
                 </div>
-                <div class="col-md-3">
-                    <small class="text-muted">Eruption Height</small>
-                    <div>{{ "%.2f"|format(simulation.eruption_height) }} m</div>
+
+                <div class="col-md-4">
+                    <small class="text-muted">Stored Configuration Fields</small>
+                    <div id="configurationFieldCount">
+                        {{ cfg|length }}
+                    </div>
                 </div>
-                <div class="col-md-3">
-                    <small class="text-muted">Eruption Start Time (UTC)</small>
-                    <div>{{ simulation.start_time or "Not Available" }}</div>
+
+                <div class="col-md-4">
+                    <small class="text-muted">Configuration Completeness</small>
+                    <div id="configurationCompleteness">
+                        <span class="badge bg-success">Complete</span>
+                    </div>
                 </div>
-                <div class="col-md-3">
-                    <small class="text-muted">Eruption Duration</small>
-                    <div>{{ "%.2f"|format(simulation.eruption_duration) }} s</div>
+
+            </div>
+        </div>
+    </div>
+
+    <div class="card shadow-sm mb-4">
+        <div class="card-header fw-semibold">
+            Eruption Source Parameters
+        </div>
+
+        <div class="card-body">
+            <div class="row g-3">
+                {{ parameter("latitude", "Latitude", "°") }}
+                {{ parameter("longitude", "Longitude", "°") }}
+                {{ parameter("altitude", "Vent Altitude", "m AMSL") }}
+                {{ parameter("eruption_height", "Eruption Height", "m above vent") }}
+                {{ parameter("eruption_duration", "Eruption Duration", "s") }}
+                {{ parameter("vei", "VEI") }}
+                {{ parameter("mer_method", "MER Method") }}
+            </div>
+        </div>
+    </div>
+
+    <div class="card shadow-sm mb-4">
+        <div class="card-header fw-semibold">
+            Meteorology and Simulation Parameters
+        </div>
+
+        <div class="card-body">
+            <div class="row g-3">
+                {{ parameter("start_time", "Eruption Start Time (UTC)") }}
+                {{ parameter("time_index", "Meteorology Time Index") }}
+                {{ parameter("start_elapsed_seconds", "Start Elapsed Time", "s") }}
+                {{ parameter("duration", "Simulation Duration", "s") }}
+                {{ parameter("timestep", "Effective Timestep", "s") }}
+                {{ parameter("timestep_source", "Timestep Source") }}
+                {{ parameter("grid_resolution", "Meteorology Grid Resolution", "m") }}
+                {{ parameter("domain_radius", "Domain Radius", "m") }}
+                {{ parameter("grid_size", "Concentration Horizontal Grid", "°") }}
+                {{ parameter("vertical_resolution", "Concentration Vertical Resolution", "m") }}
+            </div>
+        </div>
+    </div>
+
+    <div class="card shadow-sm mb-4">
+        <div class="card-header fw-semibold">
+            Particle Parameters
+        </div>
+
+        <div class="card-body">
+            <div class="row g-3">
+                {{ parameter("total_particles", "Total Particles") }}
+                {{ parameter("particle_density", "Particle Density", "kg/m³") }}
+            </div>
+        </div>
+    </div>
+
+    <div class="card shadow-sm mb-4">
+        <div class="card-header fw-semibold">
+            M6 - Turbulence and Lagrangian Parameters
+        </div>
+
+        <div class="card-body">
+            <div class="row g-3">
+                {{ parameter("ventilation_rate", "Ventilation Rate", "m²/s") }}
+                {{ parameter("mean_pbl_wind", "Mean PBL Wind Speed", "m/s") }}
+                {{ parameter("convective_velocity", "Convective Velocity", "m/s") }}
+                {{ parameter("timestep_factor", "Timestep Factor") }}
+            </div>
+
+            <hr>
+
+            <div class="fw-semibold mb-3">
+                Stored Turbulence Parameters
+            </div>
+
+            <div id="turbulenceConfiguration"
+                 data-config-field="turbulence"
+                 data-available="true">
+
+                <div class="row g-3">
+                    {{ turbulence_parameter("mixing_height", "Mixing Height", "m") }}
+                    {{ turbulence_parameter("sigma_u", "Velocity Standard Deviation", "m/s") }}
+                    {{ turbulence_parameter("tau_l", "Lagrangian Timescale", "s") }}
+                    {{ turbulence_parameter("timestep", "Lagrangian Timestep", "s") }}
+                    {{ turbulence_parameter("diffusivity", "Turbulent Diffusivity", "m²/s") }}
                 </div>
-                <div class="col-md-3">
-                    <small class="text-muted">Simulation Duration</small>
-                    <div>{{ "%.2f"|format(simulation.duration) }} s</div>
-                </div>
-                <div class="col-md-3">
-                    <small class="text-muted">Timestep</small>
-                    <div>{{ simulation.timestep }} s</div>
-                </div>
-                <div class="col-md-3">
-                    <small class="text-muted">Total Particles</small>
-                    <div>{{ "{:,}".format(simulation.total_particles) }}</div>
-                </div>
-                <div class="col-md-3">
-                    <small class="text-muted">Particle Density</small>
-                    <div>{{ simulation.particle_density }} kg/m³</div>
-                </div>
-                <div class="col-md-3">
-                    <small class="text-muted">VEI</small>
-                    <div>{{ simulation.vei }}</div>
-                </div>
-                <div class="col-md-3">
-                    <small class="text-muted">Grid Resolution</small>
-                    <div>{{ "%.2f"|format(simulation.grid_resolution) }} m</div>
-                </div>
-                <div class="col-md-3">
-                    <small class="text-muted">Domain Radius</small>
-                    <div>{{ "%.2f"|format(simulation.domain_radius) }} m</div>
-                </div>
-                <div class="col-md-3">
-                    <small class="text-muted">Precipitation</small>
-                    <div>{{ simulation.precipitation }} m</div>
-                </div>
-                <div class="col-md-3">
-                    <small class="text-muted">MER Method</small>
-                    <div>{{ simulation.mer_method }}</div>
-                </div>
+
+            </div>
+        </div>
+    </div>
+
+    <div class="card shadow-sm mb-4">
+        <div class="card-header fw-semibold">
+            M7 - Precipitation and Wet Deposition
+        </div>
+
+        <div class="card-body">
+            <div class="row g-3">
+                {{ parameter("precipitation_source", "Precipitation Source") }}
+                {{ parameter("precipitation_rate", "Manual Precipitation Rate", "mm/h") }}
+                {{ parameter("precipitation", "Stored Dataset Precipitation", "m") }}
+                {{ parameter("scavenging_a", "Scavenging Coefficient A") }}
+                {{ parameter("scavenging_b", "Scavenging Exponent B") }}
+            </div>
+        </div>
+    </div>
+
+    <div class="card shadow-sm mb-4">
+        <div class="card-header fw-semibold">
+            Terrain and Release Parameters
+        </div>
+
+        <div class="card-body">
+            <div class="row g-3">
+                {{ parameter("dem_elevation", "DEM Elevation", "m AMSL") }}
+                {{ parameter("release_altitude", "Particle Release Altitude", "m AMSL") }}
+                {{ parameter("altitude_correction", "Altitude Correction", "m") }}
             </div>
         </div>
     </div>
 
     {% if result %}
+
     <div class="card shadow-sm mb-4">
-        <div class="card-header fw-semibold">Simulation Results</div>
+        <div class="card-header fw-semibold">
+            Simulation Results
+        </div>
+
         <div class="card-body">
             <div class="row g-3">
+
+                {% for key, label, value, unit, precision in [
+                    ("mer", "Mass Eruption Rate (MER)", result.mer, "kg/s", 4),
+                    ("total_mass", "Total Mass", result.total_mass, "kg", 4),
+                    ("deposited_mass", "Deposited Mass", result.deposited_mass, "kg", 4),
+                    ("airborne_mass", "Airborne Mass", result.airborne_mass, "kg", 4),
+                    ("grid_deposited_mass", "Grid Deposited Mass", result.grid_deposited_mass, "kg", 4),
+                    ("mass_error", "Mass Error", result.mass_error, "", 8)
+                ] %}
+
                 <div class="col-md-4">
                     <div class="border rounded p-3 h-100">
-                        <small class="text-muted">Mass Eruption Rate (MER)</small>
-                        <h4 class="mt-2 mb-0">{{ "{:,.4f}".format(result.mer) if result.mer is not none else "-" }}</h4>
-                        <small class="text-muted">kg/s</small>
+                        <small class="text-muted">{{ label }}</small>
+
+                        <h4 class="mt-2 mb-0"
+                            data-result-field="{{ key }}">
+                            {{ "{:,.{}f}".format(value, precision) if value is not none else "-" }}
+                        </h4>
+
+                        {% if unit %}
+                            <small class="text-muted">{{ unit }}</small>
+                        {% endif %}
                     </div>
                 </div>
-                <div class="col-md-4">
-                    <div class="border rounded p-3 h-100">
-                        <small class="text-muted">Total Mass</small>
-                        <h4 class="mt-2 mb-0">{{ "{:,.4f}".format(result.total_mass) if result.total_mass is not none else "-" }}</h4>
-                        <small class="text-muted">kg</small>
-                    </div>
-                </div>
-                <div class="col-md-4">
-                    <div class="border rounded p-3 h-100">
-                        <small class="text-muted">Deposited Mass</small>
-                        <h4 class="mt-2 mb-0">{{ "{:,.4f}".format(result.deposited_mass) if result.deposited_mass is not none else "-" }}</h4>
-                        <small class="text-muted">kg</small>
-                    </div>
-                </div>
-                <div class="col-md-4">
-                    <div class="border rounded p-3 h-100">
-                        <small class="text-muted">Airborne Mass</small>
-                        <h4 class="mt-2 mb-0">{{ "{:,.4f}".format(result.airborne_mass) if result.airborne_mass is not none else "-" }}</h4>
-                        <small class="text-muted">kg</small>
-                    </div>
-                </div>
-                <div class="col-md-4">
-                    <div class="border rounded p-3 h-100">
-                        <small class="text-muted">Grid Deposited Mass</small>
-                        <h4 class="mt-2 mb-0">{{ "{:,.4f}".format(result.grid_deposited_mass) if result.grid_deposited_mass is not none else "-" }}</h4>
-                        <small class="text-muted">kg</small>
-                    </div>
-                </div>
-                <div class="col-md-4">
-                    <div class="border rounded p-3 h-100">
-                        <small class="text-muted">Mass Error</small>
-                        <h4 class="mt-2 mb-0">{{ "{:,.8f}".format(result.mass_error) if result.mass_error is not none else "-" }}</h4>
-                    </div>
-                </div>
+
+                {% endfor %}
+
             </div>
 
             <hr>
+
             <div class="d-flex justify-content-between align-items-center">
                 <span class="fw-semibold">Mass Balance Validation</span>
+
                 {% if result.validation_status is sameas true %}
                     <span class="badge bg-success">Valid</span>
                 {% elif result.validation_status is sameas false %}
@@ -178,40 +320,60 @@
                     <span class="badge bg-secondary">Not Available</span>
                 {% endif %}
             </div>
+
         </div>
     </div>
 
     <div class="card shadow-sm">
-        <div class="card-header fw-semibold">Generated Result Files</div>
+        <div class="card-header fw-semibold">
+            Generated Result Files
+        </div>
+
         <div class="card-body">
             <div class="list-group list-group-flush">
-                {% for label,path in [
-                    ("Trajectory GeoJSON",result.trajectory_path),
-                    ("Particles GeoJSON",result.particles_path),
-                    ("Deposition GeoJSON",result.deposition_path),
-                    ("Deposition Grid GeoJSON",result.deposition_grid_path)
+
+                {% for label, path in [
+                    ("Trajectory GeoJSON", result.trajectory_path),
+                    ("Particles GeoJSON", result.particles_path),
+                    ("Deposition GeoJSON", result.deposition_path),
+                    ("Deposition Grid GeoJSON", result.deposition_grid_path)
                 ] %}
+
                 <div class="list-group-item d-flex justify-content-between align-items-center px-0">
                     <span>{{ label }}</span>
+
                     {% if path %}
                         <span class="badge bg-success">Available</span>
                     {% else %}
                         <span class="badge bg-secondary">Not Available</span>
                     {% endif %}
                 </div>
+
                 {% endfor %}
+
+                <div class="list-group-item d-flex justify-content-between align-items-center px-0">
+                    <span>Simulation Configuration JSON</span>
+                    <span class="badge bg-success">Available</span>
+                </div>
+
             </div>
         </div>
     </div>
+
     {% elif simulation.status == "failed" %}
+
     <div class="alert alert-danger">
         <h5 class="alert-heading">Simulation Failed</h5>
         {{ simulation.error_message or "No error details available." }}
     </div>
+
     {% else %}
+
     <div class="alert alert-info">
         Hasil simulasi belum tersedia.
     </div>
+
     {% endif %}
+
 </div>
 {% endblock %}

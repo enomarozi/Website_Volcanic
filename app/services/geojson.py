@@ -138,10 +138,6 @@ class GeoJSONService:
 
         return self._collection(features)
 
-    trajectory_points_to_feature_collection = (
-        points_to_feature_collection
-    )
-
     def deposition_to_feature_collection(self, dispersion):
         features = []
 
@@ -217,56 +213,3 @@ class GeoJSONService:
             return feature_collection
 
         return self._collection([])
-
-    def surface_deposition_to_feature_collection(self, surface):
-        features = []
-
-        if not surface:
-            return self._collection(features)
-
-        dlat = float(surface.get("dlat", 0.25))
-        dlon = float(surface.get("dlon", 0.25))
-
-        if dlat <= 0 or dlon <= 0:
-            raise ValueError(
-                "Grid resolution must be positive."
-            )
-
-        half_lat = dlat / 2.0
-        half_lon = dlon / 2.0
-
-        for cell in surface.get("cells", []):
-            lat = float(cell["latitude"])
-            lon = float(cell["longitude"])
-
-            west = lon - half_lon
-            east = lon + half_lon
-            south = lat - half_lat
-            north = lat + half_lat
-
-            coords = [[
-                [west, south],
-                [east, south],
-                [east, north],
-                [west, north],
-                [west, south]
-            ]]
-
-            features.append(self._feature(
-                {
-                    "type": "Polygon",
-                    "coordinates": coords
-                },
-                {
-                    "mass": float(cell.get("mass", 0.0)),
-                    "deposition_density": float(
-                        cell.get("deposition", 0.0)
-                    ),
-                    "area": float(cell.get("area", 0.0)),
-                    "particle_count": int(
-                        cell.get("particle_count", 0)
-                    )
-                }
-            ))
-
-        return self._collection(features)

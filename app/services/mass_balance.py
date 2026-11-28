@@ -41,19 +41,3 @@ class MassBalanceService:
             "grid_valid": grid_valid,
             "valid_all": bool(valid and (grid_valid is None or grid_valid))
         }
-
-    def validate_result(self, result):
-        if not isinstance(result, dict):
-            raise TypeError("result must be a dictionary.")
-
-        dispersion = result.get("dispersion") or {}
-        grid = result.get("deposition_grid") or {}
-        balance = result.get("mass_balance") or {}
-        eruption = result.get("eruption") or {}
-
-        source = eruption.get("total_mass", balance.get("source_mass_kg", balance.get("source_mass", 0.0)))
-        deposited = dispersion.get("deposited_mass", balance.get("deposited_mass_kg", balance.get("deposited_mass", 0.0)))
-        airborne = dispersion.get("airborne_mass", balance.get("airborne_mass_kg", balance.get("airborne_mass", balance.get("active_mass", 0.0))))
-        grid_mass = grid.get("total_deposited_mass", grid.get("total_grid_mass"))
-
-        return self.validate(source, deposited, airborne, grid_mass)
