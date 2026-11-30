@@ -94,7 +94,7 @@ def _acquire_worker(job_id, params, user_id, session_factory):
             progress_callback=on_progress,
         )
         _job_write(job_id, stage="validating", percent=92)
-        from app.services.netcdf_upload import inspect_netcdf
+        from app.services.netcdf_validator import inspect_netcdf
         upper = inspect_netcdf(BASE_DIR / acquired["paths"]["upper"], "upper_air")
         instant = inspect_netcdf(BASE_DIR / acquired["paths"]["instant"], "surface")
         accum = inspect_netcdf(BASE_DIR / acquired["paths"]["accum"], "surface")
@@ -2175,139 +2175,6 @@ async def meteorology_config(
     )
 
 
-@router.post("/meteorology/acquire", response_class=HTMLResponse)
-async def meteorology_acquire(
-    request: Request,
-    user: User = Depends(current_user),
-    db: Session = Depends(get_db)
-):
-    if not user:
-        return RedirectResponse("/login", 303)
-
-    try:
-        form = await request.form()
-
-        source = form.get("source")
-        valid_date = form.get("valid_date")
-        forecast_hour = int(
-            form.get("forecast_hour") or 0
-        )
-        latitude = float(
-            form.get("latitude")
-        )
-        longitude = float(
-            form.get("longitude")
-        )
-        duration_hours = int(
-            form.get("duration_hours") or 12
-        )
-
-        if duration_hours <= 0 or duration_hours > 72:
-            raise ValueError(
-                "Durasi meteorologi harus 1–72 jam."
-            )
-
-        acquired = acquire_noaa_dataset(
-            source,
-            valid_date,
-            forecast_hour,
-            latitude,
-            longitude,
-            user.id,
-            duration_hours=duration_hours
-        )
-
-        from app.services.netcdf_upload import inspect_netcdf
-
-        upper = BASE_DIR / acquired["paths"]["upper"]
-        instant = BASE_DIR / acquired["paths"]["instant"]
-        accum = BASE_DIR / acquired["paths"]["accum"]
-
-        upper_meta = inspect_netcdf(
-            upper, "upper_air"
-        )
-        instant_meta = inspect_netcdf(
-            instant, "surface"
-        )
-        accum_meta = inspect_netcdf(
-            accum, "surface"
-        )
-
-        dataset = MeteorologyDataset(
-            name=acquired["name"],
-            description=(
-                f"Sumber NOAA {acquired['source']}; "
-                f"cycle {acquired['cycle']}; "
-                f"forecast f{forecast_hour:03d}–"
-                f"f{acquired['forecast_end_hour']:03d}; "
-                f"durasi {duration_hours} jam."
-            ),
-            upper_air_path=acquired["paths"]["upper"],
-            surface_instant_path=acquired["paths"]["instant"],
-            surface_accum_path=acquired["paths"]["accum"],
-            start_time=upper_meta.get("start_time"),
-            end_time=upper_meta.get("end_time"),
-            time_count=upper_meta.get("time_count"),
-            interval_hours=upper_meta.get("interval_hours"),
-            variables=json.dumps(sorted(set(
-                upper_meta.get("variables", []) +
-                instant_meta.get("variables", []) +
-                accum_meta.get("variables", [])
-            ))),
-            status="valid",
-            uploaded_by=user.id
-        )
-
-        db.add(dataset)
-        db.commit()
-
-        return RedirectResponse(
-            f"/meteorology/config?downloaded=1"
-            f"&volcano={form.get('volcano', '')}"
-            f"&latitude={latitude}"
-            f"&longitude={longitude}"
-            f"&altitude={form.get('altitude', '')}",
-            303
-        )
-
-    except Exception as exc:
-        db.rollback()
-
-        datasets = db.query(MeteorologyDataset).filter(
-            MeteorologyDataset.status == "valid"
-        ).order_by(
-            MeteorologyDataset.created_at.desc()
-        ).limit(20).all()
-
-        return templates.TemplateResponse(
-            request=request,
-            name="meteorology/config.html",
-            context={
-                "request": request,
-                "user": user,
-                "datasets": datasets,
-                "sources": SOURCE_CONFIG,
-                "error": str(exc),
-                "message": None,
-                "volcano": (
-                    form.get("volcano", "")
-                    if "form" in locals() else ""
-                ),
-                "latitude": (
-                    form.get("latitude", "")
-                    if "form" in locals() else ""
-                ),
-                "longitude": (
-                    form.get("longitude", "")
-                    if "form" in locals() else ""
-                ),
-                "altitude": (
-                    form.get("altitude", "")
-                    if "form" in locals() else ""
-                )
-            },
-            status_code=400
-        )
 
 
 @router.get("/source-config", response_class=HTMLResponse)

@@ -846,5 +846,6 @@ def acquire_noaa_dataset(source: str, valid_date: str, forecast_hour: int, latit
         for path in created:
             path.unlink(missing_ok=True)
         raise
+    finished_units += 1
     emit('download_completed', fraction=finished_units / total_units)
     return {'source': source, 'cycle': cycle.isoformat(), 'forecast_hour': forecast_hour, 'forecast_end_hour': hours[-1], 'forecast_hours': hours, 'time_count': len(hours), 'duration_hours': duration_hours, 'paths': paths, 'download_sources': download_sources, 'name': f"{SOURCE_CONFIG[source]['label']} {cycle:%Y-%m-%d %H}Z f{forecast_hour:03d}-f{hours[-1]:03d}", 'uploaded_by': uploaded_by}

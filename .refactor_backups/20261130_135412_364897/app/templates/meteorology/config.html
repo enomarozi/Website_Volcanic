@@ -1,0 +1,896 @@
+{% extends "layouts/base.html" %}
+{% block title %}Konfigurasi Meteorologi{% endblock %}
+{% block content %}
+
+<div class="py-4 border-bottom mb-4">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <div>
+            <h1 class="h3 mb-1">Konfigurasi Meteorologi</h1>
+            <p class="text-muted mb-0">Konfigurasi data atmosfer, presipitasi, PBL, dan kondisi permukaan.</p>
+        </div>
+        <span class="badge text-bg-primary px-3 py-2">Tahap 2 dari 4</span>
+    </div>
+    <div class="progress mt-3" style="height:6px">
+        <div class="progress-bar" style="width:50%"></div>
+    </div>
+</div>
+
+{% if error %}
+<div class="alert alert-danger">{{ error }}</div>
+{% endif %}
+
+{% if request.query_params.get('downloaded') %}
+<div class="alert alert-success">Dataset berhasil diambil dan ditambahkan.</div>
+{% endif %}
+
+<div class="alert alert-danger d-none" id="pageError"></div>
+
+<input type="hidden" id="volcano" value="{{ volcano or '' }}">
+<input type="hidden" id="latitude" value="{{ latitude if latitude is not none else '' }}">
+<input type="hidden" id="longitude" value="{{ longitude if longitude is not none else '' }}">
+<input type="hidden" id="altitude" value="{{ altitude if altitude is not none else '' }}">
+
+<div class="card shadow-sm mb-4">
+    <div class="card-header bg-white py-3">
+        <div class="fw-semibold">01 · Sumber Data Meteorologi</div>
+        <small class="text-muted">Pilih sumber dan waktu data meteorologi.</small>
+    </div>
+    <div class="card-body">
+        <form method="post" action="/meteorology/acquire" class="row g-3" id="acquireForm">
+            <input type="hidden" name="latitude" value="{{ latitude or '' }}">
+            <input type="hidden" name="longitude" value="{{ longitude or '' }}">
+            <input type="hidden" name="volcano" value="{{ volcano or '' }}">
+            <input type="hidden" name="altitude" value="{{ altitude or '' }}">
+
+            <div class="col-md-4">
+                <label class="form-label" for="source">Sumber Meteorologi</label>
+                <select class="form-select" name="source" id="source" required>
+                    <option value="GFS">GFS 0.25° — Forecast</option>
+                    <option value="GDAS">GDAS 0.25° — Analysis</option>
+                </select>
+            </div>
+
+            <div class="col-md-4">
+                <label class="form-label" for="valid_date">Waktu Valid / Cycle (UTC)</label>
+                <input class="form-control" type="datetime-local" name="valid_date" id="valid_date" required>
+            </div>
+
+            <div class="col-md-4">
+                <label class="form-label" for="forecast_hour">Forecast Hour</label>
+                <select class="form-select" name="forecast_hour" id="forecast_hour">
+                    {% for h in range(0,49,3) %}
+                    <option value="{{ h }}" {% if h == 3 %}selected{% endif %}>
+                        f{{ '%03d'|format(h) }}
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="col-md-4">
+                <label class="form-label" for="duration_hours">Durasi Dataset (jam)</label>
+                <input type="number" class="form-control" name="duration_hours"
+                       id="duration_hours" min="1" max="72" value="12" required>
+            </div>
+
+            <div class="col-12">
+                <div class="alert alert-info mb-0">
+                    Data diambil dari NOAA AWS dan divalidasi sebelum digunakan.
+                    Seluruh waktu meteorologi menggunakan UTC.
+                </div>
+            </div>
+
+            <div class="col-12">
+                <button class="btn btn-primary" type="submit" id="acquireButton">
+                    <i class="bi bi-cloud-download me-1"></i> Ambil Data NOAA
+                </button>
+            </div>
+        </form>
+        <div class="mt-3 d-none" id="noaaProgressPanel" role="status" aria-live="polite">
+            <div class="d-flex justify-content-between mb-2">
+                <strong id="noaaPhase">Menunggu proses</strong>
+                <strong id="noaaPercent">0%</strong>
+            </div>
+            <div class="progress" style="height:12px">
+                <div class="progress-bar progress-bar-striped progress-bar-animated"
+                     id="noaaProgressBar" style="width:0%" aria-valuenow="0"
+                     aria-valuemin="0" aria-valuemax="100" role="progressbar"></div>
+            </div>
+            <div class="d-flex justify-content-between mt-2 small text-muted">
+                <span id="noaaForecast">—</span>
+                <span id="noaaBytes">—</span>
+            </div>
+            <div class="alert alert-danger d-none mt-3" id="noaaProgressError"></div>
+        </div>
+    </div>
+</div>
+
+<div class="card shadow-sm mb-4">
+    <div class="card-header bg-white py-3">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <div>
+                <div class="fw-semibold">02 · Pemilihan Dataset</div>
+                <small class="text-muted">Pilih dataset meteorologi untuk simulasi.</small>
+            </div>
+            <span class="badge text-bg-secondary">{{ datasets|length }} Dataset</span>
+        </div>
+    </div>
+
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th class="ps-3">Pilih</th>
+                    <th>Nama Dataset</th>
+                    <th>Waktu Mulai (UTC)</th>
+                    <th>Waktu Akhir (UTC)</th>
+                    <th>Jumlah Waktu</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for d in datasets %}
+                <tr>
+                    <td class="ps-3">
+                        <input class="form-check-input dataset-option"
+                               type="radio" name="selected_dataset" value="{{ d.id }}">
+                    </td>
+                    <td class="fw-semibold">{{ d.name }}</td>
+                    <td>{{ d.start_time or '—' }}</td>
+                    <td>{{ d.end_time or '—' }}</td>
+                    <td>{{ d.time_count or '—' }}</td>
+                    <td><span class="badge text-bg-success">{{ d.status }}</span></td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="6" class="text-center text-muted py-4">
+                        Belum ada dataset tersedia.
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="card shadow-sm mb-4">
+    <div class="card-header bg-white py-3">
+        <div class="fw-semibold">03 · Waktu Meteorologi & Erupsi</div>
+        <small class="text-muted">
+            Tentukan waktu awal erupsi berdasarkan cakupan dataset dalam UTC.
+        </small>
+    </div>
+    <div class="card-body">
+        <div class="row g-3">
+            <div class="col-md-6">
+                <label class="form-label" for="time_index">Waktu Valid (UTC)</label>
+                <select class="form-select" id="time_index" disabled>
+                    <option value="">Pilih dataset terlebih dahulu</option>
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Resolusi Grid</label>
+                <input class="form-control" id="grid_resolution" readonly value="—">
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Radius Domain</label>
+                <input class="form-control" id="domain_radius" readonly value="—">
+            </div>
+            <div class="col-md-6">
+                <label class="form-label" for="start_time">
+                    Waktu Mulai Erupsi (UTC)
+                </label>
+                <input type="datetime-local"
+                       class="form-control"
+                       id="start_time"
+                       step="1"
+                       disabled
+                       required>
+                <div class="form-text">
+                    Waktu dapat berada di antara dua waktu valid dataset.
+                </div>
+            </div>
+
+            <div class="col-md-6">
+                <label class="form-label">Interpolasi Temporal</label>
+                <input class="form-control"
+                       id="time_interpolation"
+                       value="—"
+                       readonly>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card shadow-sm mb-4">
+    <div class="card-header bg-white py-3">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <div>
+                <div class="fw-semibold">04 · Data Presipitasi</div>
+                <small class="text-muted">Presipitasi pada koordinat gunung api dan area sekitarnya.</small>
+            </div>
+            <span class="badge text-bg-secondary" id="precipitation_status">Belum dimuat</span>
+        </div>
+    </div>
+    <div class="card-body">
+        <div class="row g-3">
+            <div class="col-md-4">
+                <label class="form-label">Presipitasi Titik Gunung</label>
+                <input class="form-control fw-semibold" id="precipitation_mm" readonly value="—">
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Presipitasi (meter)</label>
+                <input class="form-control" id="precipitation" readonly value="—">
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Laju Presipitasi (mm/jam)</label>
+                <input class="form-control" id="precipitation_rate" readonly value="—">
+            </div>
+        </div>
+
+        <hr class="my-4">
+
+        <div class="fw-semibold mb-3">Distribusi Presipitasi Area 5 × 5</div>
+        <div class="row g-3 mb-3">
+            <div class="col-md-4">
+                <label class="form-label">Maksimum Area</label>
+                <input class="form-control" id="precipitation_area_max" readonly value="—">
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Rata-rata Area</label>
+                <input class="form-control" id="precipitation_area_mean" readonly value="—">
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Minimum Area</label>
+                <input class="form-control" id="precipitation_area_min" readonly value="—">
+            </div>
+        </div>
+
+        <div class="table-responsive">
+            <table class="table table-bordered text-center align-middle mb-2">
+                <thead class="table-light">
+                    <tr><th colspan="5">Presipitasi (mm)</th></tr>
+                </thead>
+                <tbody id="precipitation_grid">
+                    <tr>
+                        <td colspan="5" class="text-muted py-3">
+                            Pilih dataset untuk memuat data.
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <small class="text-muted">
+            Sel berwarna biru menunjukkan titik pusat grid yang ditampilkan.
+        </small>
+
+        <hr class="my-4">
+
+        <div class="row g-3">
+            <div class="col-md-4">
+                <label class="form-label">Interval Data</label>
+                <input class="form-control" id="precipitation_interval" readonly value="—">
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Waktu Valid (UTC)</label>
+                <input class="form-control" id="precipitation_time" readonly value="—">
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Sumber Presipitasi</label>
+                <input class="form-control" id="precipitation_source" readonly value="—">
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card shadow-sm mb-4">
+    <div class="card-header bg-white py-3">
+        <div class="fw-semibold">05 · Planetary Boundary Layer (PBL)</div>
+        <small class="text-muted">Parameter model turbulensi M6.</small>
+    </div>
+    <div class="card-body">
+        <div class="row g-3">
+            <div class="col-md-4">
+                <label class="form-label">Ventilation Rate (m²/s)</label>
+                <input class="form-control" id="ventilation_rate" readonly value="—">
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Mean PBL Wind (m/s)</label>
+                <input class="form-control" id="mean_pbl_wind" readonly value="—">
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Convective Velocity (m/s)</label>
+                <input class="form-control" id="convective_velocity" readonly value="—">
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Mixing Height (m)</label>
+                <input class="form-control" id="mixing_height" readonly value="—">
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Lagrangian Timescale (s)</label>
+                <input class="form-control" id="tau_l" readonly value="—">
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Timestep M6 (s)</label>
+                <input class="form-control" id="timestep" readonly value="—">
+            </div>
+        </div>
+        <div class="form-text mt-3">
+            Parameter PBL hanya ditampilkan apabila tersedia dari backend.
+            Timestep aktual ditentukan oleh proses simulasi.
+        </div>
+    </div>
+</div>
+
+<div class="card shadow-sm mb-4">
+    <div class="card-header bg-white py-3">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <div>
+                <div class="fw-semibold">06 · Land Cover & Topografi</div>
+                <small class="text-muted">Data permukaan berdasarkan koordinat gunung api.</small>
+            </div>
+            <span class="badge text-bg-secondary" id="terrain_status">Belum dimuat</span>
+        </div>
+    </div>
+    <div class="card-body">
+        <div class="row g-3">
+            <div class="col-md-6">
+                <label class="form-label">Land Cover</label>
+                <input class="form-control" id="land_cover" readonly value="—">
+            </div>
+            <div class="col-md-6">
+                <label class="form-label">Elevasi Terrain (m)</label>
+                <input class="form-control" id="terrain_elevation" readonly value="—">
+            </div>
+            <div class="col-md-6">
+                <label class="form-label">Terrain Roughness (m)</label>
+                <input class="form-control" id="terrain_roughness" readonly value="—">
+            </div>
+            <div class="col-md-6">
+                <label class="form-label">Terrain Raster</label>
+                <input class="form-control" id="terrain_raster" readonly value="—">
+            </div>
+            <div class="col-md-6">
+                <label class="form-label">Sumber Elevasi</label>
+                <input class="form-control" id="terrain_source" readonly value="—">
+            </div>
+            <div class="col-md-6">
+                <label class="form-label">Sumber Land Cover</label>
+                <input class="form-control" id="landcover_source" readonly value="—">
+            </div>
+            <div class="col-12">
+                <label class="form-label">DEM Tile</label>
+                <input class="form-control" id="terrain_tile" readonly value="—">
+            </div>
+        </div>
+
+        <div class="alert alert-info mt-3 mb-0" id="terrain_message">
+            Data DEM dan ESA WorldCover akan diperiksa berdasarkan koordinat gunung.
+        </div>
+    </div>
+</div>
+
+<div class="d-flex justify-content-between align-items-center gap-2 mb-4">
+    <a href="/dashboard" class="btn btn-outline-secondary">
+        <i class="bi bi-arrow-left me-1"></i> Previous
+    </a>
+    <button type="button" class="btn btn-primary" id="nextButton" disabled>
+        Next <i class="bi bi-arrow-right ms-1"></i>
+    </button>
+</div>
+
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    const $ = id => document.getElementById(id);
+    const options = document.querySelectorAll(".dataset-option");
+    const volcano = $("volcano").value;
+    const lat = $("latitude").value;
+    const lon = $("longitude").value;
+    const altitude = $("altitude").value;
+    const timeSelect = $("time_index");
+    const startTimeInput = $("start_time");
+    let resolvedStartTime = "";
+    const nextButton = $("nextButton");
+
+    let version = 0;
+    let datasetReady = false;
+    let surfaceReady = false;
+    let terrainReady = false;
+
+    function setValue(id, value, suffix = "") {
+        const el = $(id);
+        if (!el) return;
+        el.value = value !== null && value !== undefined && value !== ""
+            ? String(value) + suffix : "—";
+    }
+
+    function setStatus(id, label, color = "secondary") {
+        const el = $(id);
+        if (!el) return;
+        el.textContent = label;
+        el.className = `badge text-bg-${color}`;
+    }
+
+    function showError(message) {
+        const el = $("pageError");
+        el.textContent = message;
+        el.classList.remove("d-none");
+    }
+
+    function clearError() {
+        $("pageError").classList.add("d-none");
+        $("pageError").textContent = "";
+    }
+
+    function selectedDataset() {
+        return document.querySelector(".dataset-option:checked");
+    }
+
+    function updateNext() {
+        nextButton.disabled = !(
+            selectedDataset() &&
+            datasetReady &&
+            surfaceReady &&
+            terrainReady &&
+            timeSelect.value !== "" &&
+            startTimeInput.value !== "" &&
+            resolvedStartTime !== ""
+        );
+    }
+
+    function resetData() {
+        datasetReady = false;
+        surfaceReady = false;
+        terrainReady = false;
+        resolvedStartTime = "";
+        setValue("time_interpolation", null);
+
+        [
+            "grid_resolution", "domain_radius",
+            "precipitation_mm", "precipitation",
+            "precipitation_rate", "precipitation_area_max",
+            "precipitation_area_mean", "precipitation_area_min",
+            "precipitation_interval", "precipitation_time",
+            "precipitation_source", "ventilation_rate",
+            "mean_pbl_wind", "convective_velocity",
+            "mixing_height", "tau_l", "timestep",
+            "land_cover", "terrain_elevation", "terrain_roughness",
+            "terrain_raster", "terrain_source", "landcover_source",
+            "terrain_tile"
+        ].forEach(id => setValue(id, null));
+
+        $("precipitation_grid").innerHTML =
+            '<tr><td colspan="5" class="text-muted py-3">Belum ada data.</td></tr>';
+
+        setStatus("precipitation_status", "Belum dimuat");
+        setStatus("terrain_status", "Belum dimuat");
+        updateNext();
+    }
+
+    function renderGrid(grid) {
+        const tbody = $("precipitation_grid");
+        tbody.replaceChildren();
+
+        if (!Array.isArray(grid) || !grid.length) {
+            const row = tbody.insertRow();
+            const cell = row.insertCell();
+            cell.colSpan = 5;
+            cell.className = "text-muted py-3";
+            cell.textContent = "Data grid presipitasi tidak tersedia.";
+            return;
+        }
+
+        grid.forEach((values, rowIndex) => {
+            const tr = tbody.insertRow();
+            values.forEach((value, colIndex) => {
+                const td = tr.insertCell();
+                td.textContent = value === null || value === undefined
+                    ? "—" : Number(value).toFixed(4);
+                if (rowIndex === 2 && colIndex === 2) {
+                    td.className = "table-primary fw-bold";
+                }
+            });
+        });
+    }
+
+    function renderSurface(data) {
+        const s = data.surface || {};
+
+        surfaceReady = s.precipitation_available === true;
+
+        setValue("precipitation", s.precipitation, " m");
+        setValue("precipitation_mm", s.precipitation_mm, " mm");
+        setValue("precipitation_rate", s.precipitation_rate_mm_hour, " mm/jam");
+        setValue("precipitation_area_max", s.precipitation_area_max_mm, " mm");
+        setValue("precipitation_area_mean", s.precipitation_area_mean_mm, " mm");
+        setValue("precipitation_area_min", s.precipitation_area_min_mm, " mm");
+        setValue("precipitation_interval", s.interval_hours, " jam");
+        setValue("precipitation_time", s.time);
+        setValue("precipitation_source", data.name);
+
+        renderGrid(s.precipitation_area_grid);
+
+        setStatus(
+            "precipitation_status",
+            surfaceReady ? "Data tersedia" : "Data tidak tersedia",
+            surfaceReady ? "success" : "danger"
+        );
+
+        if (!surfaceReady) {
+            showError("Presipitasi pada waktu yang dipilih tidak tersedia.");
+        }
+    }
+
+    function renderPBL(data) {
+        const p = data.pbl || {};
+        setValue("ventilation_rate", p.ventilation_rate);
+        setValue("mean_pbl_wind", p.mean_pbl_wind);
+        setValue("convective_velocity", p.convective_velocity);
+        setValue("mixing_height", p.mixing_height);
+        setValue("tau_l", p.tau_l);
+        setValue("timestep", p.timestep);
+    }
+
+    async function loadTerrain(currentVersion) {
+        setStatus("terrain_status", "Memuat...", "warning");
+        $("terrain_message").textContent = "Memeriksa Copernicus DEM dan ESA WorldCover.";
+
+        try {
+            const params = new URLSearchParams({
+                latitude: lat,
+                longitude: lon
+            });
+
+            const response = await fetch("/api/terrain/info?" + params);
+            const data = await response.json();
+
+            if (currentVersion !== version) return;
+
+            if (!response.ok) {
+                throw new Error(data.detail || "Gagal memuat terrain.");
+            }
+
+            const t = data.terrain || null;
+            const l = data.landcover || null;
+
+            if (t) {
+                setValue("terrain_elevation",
+                    Number.isFinite(Number(t.elevation))
+                        ? Number(t.elevation).toFixed(2) : null, " m");
+                setValue("terrain_raster", t.terrain_raster);
+                setValue("terrain_source", t.dem_source);
+                setValue("terrain_tile", t.terrain_tile);
+            }
+
+            if (l) {
+                setValue("land_cover",
+                    l.land_cover ?? l.surface_type ?? l.landcover_name ??
+                    l.class_name ?? l.name);
+
+                const roughness = l.roughness_length ?? l.roughness;
+                setValue("terrain_roughness",
+                    roughness !== null && roughness !== undefined &&
+                    Number.isFinite(Number(roughness))
+                        ? Number(roughness).toFixed(4) : null, " m");
+
+                setValue("landcover_source",
+                    l.source ?? l.dataset ?? "ESA WorldCover 2021");
+            }
+
+            terrainReady = data.status === "available";
+
+            setStatus(
+                "terrain_status",
+                terrainReady ? "Data tersedia" :
+                data.status === "partial" ? "Data sebagian" : "Tidak tersedia",
+                terrainReady ? "success" :
+                data.status === "partial" ? "warning" : "danger"
+            );
+
+            $("terrain_message").textContent = terrainReady
+                ? "DEM dan ESA WorldCover tersedia pada koordinat gunung."
+                : Object.values(data.errors || {}).join(" | ") ||
+                  "Data permukaan belum lengkap.";
+
+            if (!terrainReady) {
+                showError("Data DEM dan ESA WorldCover harus tersedia sebelum melanjutkan.");
+            }
+        } catch (error) {
+            if (currentVersion !== version) return;
+            terrainReady = false;
+            setStatus("terrain_status", "Gagal memuat", "danger");
+            $("terrain_message").textContent = error.message;
+            showError(error.message);
+        }
+
+        updateNext();
+    }
+
+    async function loadDataset(id, index = 0, reloadTimes = true, requestedStartTime = "") {
+        const currentVersion = ++version;
+
+        resetData();
+        clearError();
+
+        timeSelect.disabled = true;
+        startTimeInput.disabled = true;
+
+        if (reloadTimes) {
+            timeSelect.innerHTML = '<option value="">Memuat waktu...</option>';
+        }
+
+        try {
+            const latitudeValue = Number(lat);
+            const longitudeValue = Number(lon);
+            const altitudeValue = Number(altitude);
+
+            if (
+                String(volcano).trim() === "" ||
+                String(lat).trim() === "" ||
+                String(lon).trim() === "" ||
+                String(altitude).trim() === "" ||
+                !Number.isFinite(latitudeValue) ||
+                !Number.isFinite(longitudeValue) ||
+                !Number.isFinite(altitudeValue)
+            ) {
+                throw new Error(
+                    "Lokasi gunung belum dikonfigurasi. Silakan kembali ke Dashboard."
+                );
+            }
+
+            if (
+                latitudeValue < -10 ||
+                latitudeValue > 10 ||
+                longitudeValue < 95 ||
+                longitudeValue > 145 ||
+                altitudeValue < 0
+            ) {
+                throw new Error(
+                    "Koordinat atau elevasi gunung berada di luar batas konfigurasi."
+                );
+            }
+
+            const params = new URLSearchParams({
+                latitude: lat,
+                longitude: lon,
+                time_index: String(index)
+            });
+
+            if (requestedStartTime) {
+                params.set("start_time", requestedStartTime);
+            }
+
+            const response = await fetch(
+                `/simulations/meteorology/${encodeURIComponent(id)}?${params}`
+            );
+
+            const data = await response.json();
+            if (currentVersion !== version) return;
+
+            if (!response.ok) {
+                throw new Error(data.detail || "Gagal memuat dataset.");
+            }
+
+            if (reloadTimes) {
+                timeSelect.replaceChildren();
+
+                (data.times || []).forEach((time, i) => {
+                    const option = document.createElement("option");
+                    option.value = String(i);
+                    option.textContent = String(time) + " UTC";
+                    timeSelect.appendChild(option);
+                });
+            }
+
+            if (!data.times?.length) {
+                throw new Error("Dataset tidak memiliki waktu meteorologi.");
+            }
+
+            timeSelect.value = String(data.lower_time_index);
+            timeSelect.disabled = false;
+
+            startTimeInput.min = String(data.times[0])
+                .replace(" ", "T").slice(0, 19);
+
+            startTimeInput.max = String(data.times[data.times.length - 1])
+                .replace(" ", "T").slice(0, 19);
+
+            startTimeInput.value = String(data.start_time)
+                .replace(" ", "T").slice(0, 19);
+
+            startTimeInput.disabled = false;
+
+            const parseUTC = value => {
+                const normalized = String(value).trim().replace(" ", "T");
+
+                return Date.parse(
+                    /(?:Z|[+-]\d{2}:\d{2})$/i.test(normalized)
+                        ? normalized
+                        : normalized + "Z"
+                );
+            };
+
+            const firstTime = parseUTC(data.times[0]);
+            const lastTime = parseUTC(data.times[data.times.length - 1]);
+            const selectedTime = parseUTC(data.start_time);
+
+            if (
+                !Number.isFinite(firstTime) ||
+                !Number.isFinite(lastTime) ||
+                !Number.isFinite(selectedTime)
+            ) {
+                throw new Error(
+                    "Informasi waktu meteorologi tidak valid."
+                );
+            }
+
+            if (selectedTime < firstTime || selectedTime >= lastTime) {
+                throw new Error(
+                    "Waktu awal erupsi harus memiliki sisa cakupan meteorologi."
+                );
+            }
+
+            resolvedStartTime = data.start_time;
+
+            const fraction = Number(data.time_fraction);
+
+            setValue(
+                "time_interpolation",
+                data.lower_time_index === data.upper_time_index
+                    ? "Waktu valid dataset"
+                    : `${data.lower_time_index} → ${data.upper_time_index} | Bobot: ${fraction.toFixed(6)}`
+            );
+            setValue("grid_resolution",
+                Number(data.grid_resolution / 1000).toFixed(2), " km");
+            setValue("domain_radius",
+                Number(data.domain_radius / 1000).toFixed(2), " km");
+
+            renderSurface(data);
+            renderPBL(data);
+
+            datasetReady = true;
+            await loadTerrain(currentVersion);
+            updateNext();
+        } catch (error) {
+            if (currentVersion !== version) return;
+
+            datasetReady = false;
+            surfaceReady = false;
+            terrainReady = false;
+            resolvedStartTime = "";
+
+            const hasTimes = Array.from(timeSelect.options)
+                .some(option => option.value !== "");
+
+            timeSelect.disabled = !hasTimes;
+            startTimeInput.disabled = !hasTimes;
+
+            showError(error.message);
+            updateNext();
+        }
+    }
+
+    $("source").addEventListener("change", () => {
+        const gdas = $("source").value === "GDAS";
+        $("forecast_hour").disabled = gdas;
+        if (gdas) $("forecast_hour").value = "0";
+        else if ($("forecast_hour").value === "0") $("forecast_hour").value = "3";
+    });
+
+    options.forEach(option => {
+        option.addEventListener("change", () => {
+            loadDataset(option.value, 0, true);
+        });
+    });
+
+    timeSelect.addEventListener("change", () => {
+        const selected = selectedDataset();
+        if (selected && timeSelect.value !== "") {
+            loadDataset(selected.value, Number(timeSelect.value), false);
+        }
+    });
+    startTimeInput.addEventListener("change", () => {
+        const selected = selectedDataset();
+
+        resolvedStartTime = "";
+        datasetReady = false;
+        updateNext();
+
+        if (!selected || !startTimeInput.value) {
+            return;
+        }
+
+        if (!startTimeInput.checkValidity()) {
+            showError("Waktu erupsi berada di luar cakupan dataset.");
+            return;
+        }
+
+        loadDataset(
+            selected.value,
+            Number(timeSelect.value || 0),
+            false,
+            startTimeInput.value + "Z"
+        );
+    });
+
+    nextButton.addEventListener("click", () => {
+        const selected = selectedDataset();
+        if (!selected || nextButton.disabled) return;
+
+            const params = new URLSearchParams({
+                dataset_id: selected.value,
+                volcano: volcano,
+                latitude: lat,
+                longitude: lon,
+                altitude: altitude,
+                time_index: timeSelect.value,
+                start_time: resolvedStartTime
+            });
+
+        window.location.href = "/source-config?" + params.toString();
+    });
+
+    $("acquireForm").addEventListener("submit", async event => {
+        event.preventDefault();
+        const button = $("acquireButton");
+        if (button.disabled) return;
+        button.disabled = true;
+        const oldText = button.innerHTML;
+        button.textContent = "Memproses NOAA...";
+        $("noaaProgressPanel").classList.remove("d-none");
+        $("noaaProgressError").classList.add("d-none");
+        const stageLabels = {
+            queued: "Menunggu worker", starting: "Menyiapkan akuisisi",
+            preparing: "Menyiapkan forecast", download: "Mengunduh GRIB2 dari AWS",
+            convert: "Konversi GRIB2 ke NetCDF", cache: "Memuat cache NetCDF",
+            forecast_completed: "Forecast selesai", combining: "Menggabungkan NetCDF",
+            combined: "NetCDF berhasil digabung", download_completed: "Download selesai",
+            validating: "Memvalidasi NetCDF", saving: "Menyimpan dataset",
+            completed: "Selesai", failed: "Gagal"
+        };
+        try {
+            const response = await fetch("/meteorology/acquire/start", {
+                method: "POST", body: new FormData(event.currentTarget),
+                credentials: "same-origin"
+            });
+            const started = await response.json();
+            if (!response.ok) throw new Error(started.detail || "Tidak dapat memulai download");
+            while (true) {
+                const statusResponse = await fetch(
+                    `/meteorology/acquire/status/${encodeURIComponent(started.job_id)}`,
+                    {credentials: "same-origin", cache: "no-store"}
+                );
+                if (!statusResponse.ok) throw new Error("Gagal membaca status download");
+                const state = await statusResponse.json();
+                const percent = Math.max(0, Math.min(100, Number(state.percent || 0)));
+                $("noaaPercent").textContent = percent.toFixed(1).replace(/\.0$/, "") + "%";
+                $("noaaProgressBar").style.width = `${percent}%`;
+                $("noaaProgressBar").setAttribute("aria-valuenow", String(percent));
+                $("noaaPhase").textContent = stageLabels[state.stage] || state.stage || "Memproses";
+                $("noaaForecast").textContent =
+                    `${state.kind || "—"} ${state.forecast_hour == null ? "" : "f" + String(state.forecast_hour).padStart(3,"0")}`;
+                $("noaaBytes").textContent = state.bytes_total > 0
+                    ? `${(state.bytes_received / 1048576).toFixed(1)} / ${(state.bytes_total / 1048576).toFixed(1)} MB`
+                    : "";
+                if (state.status === "completed") {
+                    window.location.assign(state.redirect_url);
+                    return;
+                }
+                if (state.status === "failed") throw new Error(state.error || "Akuisisi gagal");
+                await new Promise(resolve => setTimeout(resolve, 1000));
+            }
+        } catch (error) {
+            $("noaaProgressError").textContent = error.message;
+            $("noaaProgressError").classList.remove("d-none");
+            $("noaaPhase").textContent = "Proses terhenti";
+            button.disabled = false;
+            button.innerHTML = oldText;
+        }
+    });
+
+    $("source").dispatchEvent(new Event("change"));
+    updateNext();
+});
+</script>
+
+{% endblock %}

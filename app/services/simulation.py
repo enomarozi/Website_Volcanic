@@ -441,7 +441,7 @@ class SimulationService:
                 mechanism_mass.get(mechanism, 0.0) + mass
             )
             kind = dep.get("scavenging_type")
-            if kind:
+            if mechanism == "wet" and kind in ("in-cloud", "below-cloud"):
                 scavenging_mass[kind] = (
                     scavenging_mass.get(kind, 0.0) + mass
                 )

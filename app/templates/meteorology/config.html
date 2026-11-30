@@ -36,7 +36,15 @@
         <small class="text-muted">Pilih sumber dan waktu data meteorologi.</small>
     </div>
     <div class="card-body">
-        <form method="post" action="/meteorology/acquire" class="row g-3" id="acquireForm">
+        
+        <noscript>
+            <div class="alert alert-warning mt-3">
+                JavaScript harus diaktifkan untuk mengunduh
+                dataset meteorologi.
+            </div>
+        </noscript>
+
+        <form method="post" action="/meteorology/acquire/start" class="row g-3" id="acquireForm">
             <input type="hidden" name="latitude" value="{{ latitude or '' }}">
             <input type="hidden" name="longitude" value="{{ longitude or '' }}">
             <input type="hidden" name="volcano" value="{{ volcano or '' }}">
@@ -80,7 +88,7 @@
             </div>
 
             <div class="col-12">
-                <button class="btn btn-primary" type="submit" id="acquireButton">
+                <button class="btn btn-primary" type="submit" id="acquireButton" disabled>
                     <i class="bi bi-cloud-download me-1"></i> Ambil Data NOAA
                 </button>
             </div>
@@ -841,7 +849,7 @@ document.addEventListener("DOMContentLoaded", () => {
         $("noaaProgressError").classList.add("d-none");
         const stageLabels = {
             queued: "Menunggu worker", starting: "Menyiapkan akuisisi",
-            preparing: "Menyiapkan forecast", download: "Mengunduh GRIB2 dari AWS",
+            preparing: "Menyiapkan forecast", download: "Mengunduh data GRIB2 NOAA",
             convert: "Konversi GRIB2 ke NetCDF", cache: "Memuat cache NetCDF",
             forecast_completed: "Forecast selesai", combining: "Menggabungkan NetCDF",
             combined: "NetCDF berhasil digabung", download_completed: "Download selesai",
@@ -890,6 +898,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     $("source").dispatchEvent(new Event("change"));
     updateNext();
+    $("acquireButton").disabled = false;
 });
 </script>
 
