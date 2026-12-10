@@ -1,0 +1,19 @@
+{
+  "dataset_id": "20261130061233825644",
+  "source": "GFS",
+  "dataset_files_copied": false,
+  "files": {
+    "data/meteorology/gfs_upper_20261130061233825644.nc": {
+      "sha256": "f1f194f7ea85dc3efd7cc5ef00f3cb8a8600235f96b9a1d76bb6d15de9ed0cf9",
+      "size_bytes": 26547751
+    },
+    "data/meteorology/gfs_instant_20261130061233825644.nc": {
+      "sha256": "de9c5d654f8fcc45a7ed3f207875ea8fdb1a67c3fd0b2e87f88257bcc16f62bc",
+      "size_bytes": 1908785
+    },
+    "data/meteorology/gfs_accum_20261130061233825644.nc": {
+      "sha256": "fa3415e7d6fe910bed07e0937d322d04ea890e24c6d294ba9002e38b6af33c4d",
+      "size_bytes": 495737
+    }
+  }
+}

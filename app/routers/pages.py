@@ -1563,6 +1563,12 @@ async def run_simulation(
     if not user:
         return RedirectResponse("/login", 303)
 
+    if eruption_duration > duration:
+        raise HTTPException(
+            status_code=400,
+            detail="Durasi simulasi harus lebih besar atau sama dengan durasi erupsi."
+        )
+
     dataset = get_dataset_or_none(
         db, meteorology_dataset_id, user
     )

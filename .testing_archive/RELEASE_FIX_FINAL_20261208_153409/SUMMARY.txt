@@ -1,0 +1,55 @@
+WEBSITE_VOLCANIC
+RELEASE-FIX FINAL ARCHIVE
+
+Created: 2026-12-08T15:34:09.534706
+
+VALIDATION RULE
+eruption_duration <= duration
+
+MODIFIED PRODUCTION FILES
+- app/schemas/simulation.py
+- app/routers/pages.py
+- app/templates/simulations/dispersion.html
+
+PHYSICS DIFFERENTIAL REGRESSION
+Checks: 179 PASS / 0 FAIL
+Simulations: 4/4
+Random seed: 42
+
+Normal duration (2h / 6h):
+A1 = B1 = DEM-FIX reference
+SHA256: 694b8d45d67a30005ac96deae2eb86fc41bf6c3e9924d68d6821c08f61ab96ae
+
+Equal duration (6h / 6h):
+A2 = B2
+SHA256: 949be3bd03d11ff53d55bb93fe1d26772ec165497c9cf0c4326f8789a215e6c8
+
+Both scenarios:
+14/14 result sections identical
+Release errors: 0
+Time errors: 0
+Altitude errors: 0
+Particle conservation: PASS
+Mass conservation: PASS
+
+PRODUCTION INTEGRITY
+Service modules unchanged: 21/21
+Verified inputs: 31
+Archived source snapshots: 28
+Physical formulas: UNCHANGED
+DEM-FIX: PRESERVED
+Physics baseline: NOT UPDATED
+
+LIMITATIONS
+Historical R10 baseline unavailable.
+Full simulation outputs were memory only.
+Regression hashes are recorded terminal evidence.
+NetCDF files are referenced, not copied.
+No production database access by archive harness.
+
+FINALIZATION
+Verify all files using:
+sha256sum -c SHA256SUMS
+
+RELEASE-FIX.5 is CLOSED only after successful
+archive verification and final terminal result.

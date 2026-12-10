@@ -1,0 +1,992 @@
+
+{% extends "layouts/base.html" %}
+{% block title %}Model Dispersi{% endblock %}
+{% block content %}
+
+{% set dataset_id = q.get('meteorology_dataset_id', '') %}
+{% set volcano = q.get('volcano', '') %}
+{% set latitude = q.get('latitude', '') %}
+{% set longitude = q.get('longitude', '') %}
+{% set altitude = q.get('altitude', '') %}
+{% set eruption_height = q.get('eruption_height', '') %}
+{% set eruption_duration = q.get('eruption_duration', '') %}
+{% set start_time = q.get('start_time', '') %}
+{% set total_particles = q.get('total_particles', '50000') %}
+{% set time_index = q.get('time_index', '0') %}
+
+<div class="py-4 border-bottom mb-4">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <div>
+            <h1 class="h3 mb-1">Model Dispersi</h1>
+            <p class="text-muted mb-0">
+                Konfigurasi transport atmosfer, deposisi, dan simulasi abu vulkanik.
+            </p>
+        </div>
+        <span class="badge text-bg-primary px-3 py-2">Tahap 4 dari 4</span>
+    </div>
+    <div class="progress mt-3" style="height:6px">
+        <div class="progress-bar" style="width:100%"></div>
+    </div>
+</div>
+
+<div class="alert alert-danger d-none" id="simulationError" role="alert"></div>
+
+<form method="post" action="/simulations/run" id="dispersionForm">
+    <input type="hidden" name="meteorology_dataset_id" value="{{ dataset_id }}">
+    <input type="hidden" name="name" value="{{ q.get('name', '') }}">
+    <input type="hidden" name="volcano" value="{{ volcano }}">
+    <input type="hidden" name="latitude" value="{{ latitude }}">
+    <input type="hidden" name="longitude" value="{{ longitude }}">
+    <input type="hidden" name="altitude" value="{{ altitude }}">
+    <input type="hidden" name="eruption_height" value="{{ eruption_height }}">
+    <input type="hidden" name="eruption_duration" value="{{ eruption_duration }}">
+    <input type="hidden" name="time_index" value="{{ time_index }}">
+    <input type="hidden" name="start_time" value="{{ start_time }}">
+
+    <div class="card shadow-sm mb-4">
+        <div class="card-header bg-white py-3">
+            <div class="fw-semibold">01 · Transport Atmosfer</div>
+            <small class="text-muted">
+                Durasi transport dan parameter turbulensi Lagrangian.
+            </small>
+        </div>
+
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label class="form-label" for="duration">
+                        Durasi Simulasi (jam)
+                    </label>
+                    <input type="number" class="form-control"
+                           id="duration" name="duration"
+                           min="0" step="any"
+                           value="{{ q.get('duration', '6') }}" required>
+
+                    <div class="form-text">
+                        Durasi transport partikel setelah erupsi dimulai.
+                    </div>
+
+                    <div class="form-text" id="meteorologyCoverage">
+                        Memuat cakupan meteorologi...
+                    </div>
+                </div>
+
+                <div class="col-md-6">
+                    <label class="form-label">Timestep Model (Δt)</label>
+                    <input class="form-control" id="timestep" readonly
+                           value="Memuat parameter backend...">
+                    <div class="form-text">
+                        Dihitung oleh backend berdasarkan konfigurasi M6.
+                    </div>
+                </div>
+            </div>
+
+            <div class="alert alert-info mt-3 mb-0">
+                <div class="fw-semibold mb-3">
+                    Formula M6 — Turbulensi Lagrangian
+                </div>
+
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        Ventilation Rate:
+                        <strong id="ventilationRate">—</strong>
+                    </div>
+                    <div class="col-md-6">
+                        Kecepatan Angin PBL:
+                        <strong id="pblWind">—</strong>
+                    </div>
+                    <div class="col-md-6">
+                        Mixing Height:
+                        <strong id="mixingHeight">—</strong>
+                    </div>
+                    <div class="col-md-6">
+                        Sigma u:
+                        <strong id="sigmaU">—</strong>
+                    </div>
+                    <div class="col-md-6">
+                        Tau L:
+                        <strong id="tauL">—</strong>
+                    </div>
+                    <div class="col-md-6">
+                        Delta t:
+                        <strong id="deltaT">—</strong>
+                    </div>
+                </div>
+
+                <hr>
+
+                <div class="small">h = VR / V_PBL</div>
+                <div class="small">σu = 0,6 × w*</div>
+                <div class="small">τL = 0,15 × h / σu</div>
+                <div class="small">Δt = faktor × τL</div>
+
+                <div class="small text-muted mt-2">
+                    Parameter mengikuti konfigurasi backend.
+                    Nilai timestep tidak dapat diubah melalui halaman ini.
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card shadow-sm mb-4">
+        <div class="card-header bg-white py-3">
+            <div class="fw-semibold">02 · Parameter Partikel</div>
+            <small class="text-muted">
+                Jumlah paket partikel virtual yang digunakan dalam simulasi.
+            </small>
+        </div>
+
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label class="form-label" for="total_particles">
+                        Total Partikel
+                    </label>
+                    <input type="number" class="form-control"
+                           id="total_particles" name="total_particles"
+                           min="1" max="1000000" step="1"
+                           value="{{ total_particles }}" required>
+                    <div class="form-text">
+                        Mengikuti nilai dari Konfigurasi Sumber.
+                        Jumlah lebih besar membutuhkan waktu komputasi lebih lama.
+                    </div>
+                </div>
+
+                <div class="col-md-6">
+                    <label class="form-label">Densitas Partikel (kg/m³)</label>
+                    <input class="form-control" value="2500" readonly>
+                    <div class="form-text">
+                        Mengikuti konfigurasi ParticleService.
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="card shadow-sm mb-4">
+        <div class="card-header bg-white py-3">
+            <div class="fw-semibold">03 · Konfigurasi Presipitasi</div>
+            <small class="text-muted">
+                Intensitas curah hujan untuk M7 — Deposisi Basah.
+            </small>
+        </div>
+
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label class="form-label" for="precipitation_source">
+                        Sumber Presipitasi
+                    </label>
+
+                    <select class="form-select"
+                            id="precipitation_source"
+                            name="precipitation_source" required>
+                        <option value="manual"
+    {% if q.get('precipitation_source', 'manual') == 'manual' %}selected{% endif %}>
+                            Manual — Kerangka Formulasi 2
+                        </option>
+                        <option value="dataset"
+    {% if q.get('precipitation_source') == 'dataset' %}selected{% endif %}>
+                            Dataset Meteorologi (GFS/GDAS)
+                        </option>
+                        <option value="imerg"
+    {% if q.get('precipitation_source') == 'imerg' %}selected{% endif %}>
+                            GPM IMERG — NASA Earthdata
+                        </option>
+                        <option value="none"
+    {% if q.get('precipitation_source') == 'none' %}selected{% endif %}>
+                            Tanpa Presipitasi
+                        </option>
+                    </select>
+                </div>
+
+                <div class="col-md-6">
+                    <label class="form-label" for="precipitation_rate">
+                        Intensitas Curah Hujan (mm/jam)
+                    </label>
+
+                    <input type="number"
+                           class="form-control"
+                           id="precipitation_rate"
+                           name="precipitation_rate"
+                           min="0" step="any"
+                           value="{{ q.get('precipitation_rate', '2.5') }}" required>
+
+                    <div class="form-text" id="precipitationHelp">
+                        Nilai referensi Kerangka Formulasi 2:
+                        2,5 mm/jam.
+                    </div>
+                </div>
+            </div>
+
+            <div class="alert alert-info mt-3 mb-0">
+                <div class="fw-semibold mb-2">
+                    Parameter Default Deposisi Basah
+                </div>
+
+                <div class="row g-2">
+                    <div class="col-md-6">
+                        Scavenging A:
+                        <strong>8,4 × 10<sup>-5</sup></strong>
+                    </div>
+                    <div class="col-md-6">
+                        Scavenging B:
+                        <strong>0,79</strong>
+                    </div>
+                </div>
+
+                <div class="small mt-2">
+                    Koefisien mengikuti konfigurasi backend.
+                    Mode manual menggunakan intensitas hujan konstan.
+                    Mode GPM IMERG mengambil data presipitasi regional
+                    secara otomatis berdasarkan domain dan waktu simulasi.
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="card shadow-sm mb-4">
+        <div class="card-header bg-white py-3">
+            <div class="fw-semibold">04 · Ringkasan Konfigurasi</div>
+        </div>
+
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <small class="text-muted">Nama Simulasi</small>
+                    <div class="fw-semibold">{{ q.get('name', '—') }}</div>
+                </div>
+                <div class="col-md-6">
+                    <small class="text-muted">Gunung Api</small>
+                    <div class="fw-semibold">{{ volcano }}</div>
+                </div>
+                <div class="col-md-6">
+                    <small class="text-muted">Koordinat Vent</small>
+                    <div class="fw-semibold">{{ latitude }}, {{ longitude }}</div>
+                </div>
+                <div class="col-md-6">
+                    <small class="text-muted">Elevasi Vent</small>
+                    <div class="fw-semibold">{{ altitude }} m AMSL</div>
+                </div>
+                <div class="col-md-6">
+                    <small class="text-muted">Tinggi Kolom Erupsi</small>
+                    <div class="fw-semibold">{{ eruption_height }} m AGL</div>
+                </div>
+                <div class="col-md-6">
+                    <small class="text-muted">Durasi Erupsi</small>
+                    <div class="fw-semibold">{{ eruption_duration }} jam</div>
+                </div>
+                <div class="col-md-6">
+                    <small class="text-muted">Dataset Meteorologi</small>
+                    <div class="fw-semibold">ID {{ dataset_id }}</div>
+                </div>
+                <div class="col-md-6">
+                    <small class="text-muted">Time Index</small>
+                    <div class="fw-semibold">{{ time_index }}</div>
+                </div>
+                <div class="col-md-6">
+                    <small class="text-muted">Metode MER</small>
+                    <div class="fw-semibold">Degruyter</div>
+                </div>
+                <div class="col-md-6">
+                    <small class="text-muted">Metode Timestep</small>
+                    <div class="fw-semibold">M6 — Lagrangian</div>
+                </div>
+                <div class="col-md-4">
+                    <div class="text-muted small">Waktu Mulai Erupsi (UTC)</div>
+                    <div class="fw-semibold">{{ start_time }}</div>
+                </div>
+            </div>
+
+            <div class="alert alert-info mt-3 mb-0">
+                Parameter atmosfer, MER, turbulensi, dan deposisi
+                diproses oleh backend berdasarkan dataset meteorologi
+                dan sumber presipitasi terpilih.
+            </div>
+        </div>
+    </div>
+
+    <div class="d-flex justify-content-between align-items-center gap-2 mb-4">
+        <a href="/source-config?{{ q|urlencode }}"
+           class="btn btn-outline-secondary">
+            <i class="bi bi-arrow-left me-1"></i> Previous
+        </a>
+
+        <button type="submit" class="btn btn-success"
+                id="runSimulationButton" disabled>
+            <i class="bi bi-play-fill me-1"></i>
+            Jalankan Simulasi
+        </button>
+    </div>
+</form>
+
+<div class="modal fade" id="simulationProgressModal"
+     data-bs-backdrop="static" data-bs-keyboard="false"
+     tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-body text-center p-4">
+                <div class="spinner-border text-primary mb-3"
+                     style="width:3rem;height:3rem" role="status"></div>
+                <h5>Simulasi Sedang Diproses</h5>
+                <p class="text-muted mb-2">
+                    Perhitungan transport, turbulensi, dan deposisi sedang berjalan.
+                </p>
+                <div class="small text-muted">
+                    Jangan tutup halaman sampai hasil simulasi ditampilkan.
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    const form = document.getElementById("dispersionForm");
+    const button = document.getElementById("runSimulationButton");
+    const errorBox = document.getElementById("simulationError");
+    const durationInput = form.elements["duration"];
+    const particlesInput = form.elements["total_particles"];
+    const rainSource = form.elements["precipitation_source"];
+    const rainRate = form.elements["precipitation_rate"];
+    const rainHelp = document.getElementById("precipitationHelp");
+    const coverageText = document.getElementById("meteorologyCoverage");
+    const timestepInput = document.getElementById("timestep");
+
+    const m6Mappings = [
+        ["ventilation_rate", "ventilationRate", " m²/s"],
+        ["mean_pbl_wind", "pblWind", " m/s"],
+        ["mixing_height", "mixingHeight", " m"],
+        ["sigma_u", "sigmaU", " m/s"],
+        ["tau_l", "tauL", " s"],
+        ["timestep", "deltaT", " s"]
+    ];
+
+    const m6Required = [
+        "ventilation_rate",
+        "mean_pbl_wind",
+        "convective_velocity",
+        "mixing_height",
+        "sigma_u",
+        "tau_l",
+        "timestep",
+        "timestep_factor",
+        "diffusivity"
+    ];
+
+    const contextFields = [
+        "meteorology_dataset_id",
+        "name",
+        "volcano",
+        "latitude",
+        "longitude",
+        "altitude",
+        "eruption_height",
+        "eruption_duration",
+        "time_index",
+        "start_time"
+    ];
+
+    const originalButtonHTML = button.innerHTML;
+
+    let submitting = false;
+    let meteorologyReady = false;
+    let meteorologyError = "";
+    let meteorologyData = null;
+    let remainingSeconds = null;
+    let loadedContext = null;
+    let manualRainRate = rainRate.value || "2.5";
+
+    function fieldValue(name) {
+        return String(
+            form.elements[name]?.value ?? ""
+        ).trim();
+    }
+
+    function numericValue(name) {
+        const value = fieldValue(name);
+        return value === "" ? NaN : Number(value);
+    }
+
+    function formatNumber(value, digits = 3) {
+        if (
+            value === null ||
+            value === undefined ||
+            value === "" ||
+            !Number.isFinite(Number(value))
+        ) {
+            return "—";
+        }
+
+        return Number(value).toLocaleString("id-ID", {
+            maximumFractionDigits: digits
+        });
+    }
+
+    function setText(id, value, unit = "") {
+        const element = document.getElementById(id);
+
+        if (!element) return;
+
+        const formatted = formatNumber(value);
+
+        element.textContent =
+            formatted === "—"
+                ? formatted
+                : formatted + unit;
+    }
+
+    function showError(message, scroll = false) {
+        errorBox.textContent = message;
+        errorBox.classList.remove("d-none");
+
+        if (scroll) {
+            errorBox.scrollIntoView({
+                behavior: "smooth",
+                block: "center"
+            });
+        }
+    }
+
+    function clearError() {
+        errorBox.textContent = "";
+        errorBox.classList.add("d-none");
+    }
+
+    function contextSignature() {
+        return JSON.stringify([
+            fieldValue("meteorology_dataset_id"),
+            numericValue("latitude"),
+            numericValue("longitude"),
+            numericValue("time_index"),
+            fieldValue("start_time")
+        ]);
+    }
+
+    function validateContext() {
+        for (const field of contextFields) {
+            if (fieldValue(field) === "") {
+                return `Parameter ${field} belum tersedia.`;
+            }
+        }
+
+        const datasetId =
+            numericValue("meteorology_dataset_id");
+
+        const name = fieldValue("name");
+        const latitude = numericValue("latitude");
+        const longitude = numericValue("longitude");
+        const altitude = numericValue("altitude");
+        const height = numericValue("eruption_height");
+        const eruptionDuration = numericValue("eruption_duration");
+        const timeIndex = numericValue("time_index");
+        const startTime = fieldValue("start_time");
+
+        if (!Number.isInteger(datasetId) || datasetId <= 0) {
+            return "Dataset meteorologi tidak valid.";
+        }
+
+        if (!name || name.length > 150) {
+            return "Nama simulasi maksimal 150 karakter.";
+        }
+
+        if (!Number.isFinite(latitude) ||
+            latitude < -10 || latitude > 10) {
+            return "Latitude harus antara -10 dan 10 derajat.";
+        }
+
+        if (!Number.isFinite(longitude) ||
+            longitude < 95 || longitude > 145) {
+            return "Longitude harus antara 95 dan 145 derajat.";
+        }
+
+        if (!Number.isFinite(altitude) || altitude < 0) {
+            return "Elevasi vent harus >= 0 meter.";
+        }
+
+        if (!Number.isFinite(height) ||
+            height <= 0 || height > 30000) {
+            return "Tinggi erupsi harus > 0 dan <= 30.000 meter.";
+        }
+
+        if (!Number.isFinite(eruptionDuration) ||
+            eruptionDuration <= 0 || eruptionDuration > 72) {
+            return "Durasi erupsi harus > 0 dan <= 72 jam.";
+        }
+
+        if (!Number.isInteger(timeIndex) || timeIndex < 0) {
+            return "Time index meteorologi tidak valid.";
+        }
+
+        if (
+            !/(?:Z|[+-]\d{2}:\d{2})$/i.test(startTime) ||
+            !Number.isFinite(Date.parse(startTime))
+        ) {
+            return "Waktu awal erupsi tidak valid atau tidak memiliki timezone.";
+        }
+
+        return null;
+    }
+
+    function validateDuration() {
+        const duration = numericValue("duration");
+
+        if (!Number.isFinite(duration) || duration <= 0) {
+            return "Durasi simulasi harus lebih besar dari nol.";
+        }
+
+        const durationSeconds = duration * 3600;
+
+        if (!Number.isFinite(durationSeconds)) {
+            return "Durasi simulasi tidak valid.";
+        }
+
+        if (
+            remainingSeconds !== null &&
+            durationSeconds > remainingSeconds
+        ) {
+            return "Durasi simulasi melewati cakupan meteorologi. " +
+                `Maksimum ${formatNumber(remainingSeconds / 3600, 6)} jam.`;
+        }
+
+        return null;
+    }
+
+    function validateParticles() {
+        const particles = numericValue("total_particles");
+
+        if (
+            !Number.isInteger(particles) ||
+            particles < 1 ||
+            particles > 1000000
+        ) {
+            return "Jumlah partikel harus antara 1 dan 1.000.000.";
+        }
+
+        return null;
+    }
+
+    function validatePrecipitation() {
+        const source = rainSource.value;
+
+        if (!["manual", "dataset", "imerg", "none"].includes(source)) {
+            return "Sumber presipitasi tidak valid.";
+        }
+
+        if (source === "manual") {
+            const rain = numericValue("precipitation_rate");
+
+            if (!Number.isFinite(rain) || rain < 0) {
+                return "Intensitas hujan harus >= 0 mm/jam.";
+            }
+        }
+
+        if (source === "dataset" && meteorologyReady) {
+            const surface = meteorologyData?.surface;
+
+            if (!surface || !surface.precipitation_available) {
+                return "Presipitasi dataset tidak tersedia.";
+            }
+
+            if (
+                typeof surface.precipitation !== "number" ||
+                !Number.isFinite(surface.precipitation) ||
+                surface.precipitation < 0
+            ) {
+                return "Nilai presipitasi dataset tidak valid.";
+            }
+        }
+
+        return null;
+    }
+
+    function validateConfiguration() {
+        return validateContext() ||
+            validateDuration() ||
+            validateParticles() ||
+            validatePrecipitation();
+    }
+
+    function updateStatus() {
+        const error =
+            validateConfiguration() ||
+            meteorologyError ||
+            (
+                meteorologyReady &&
+                loadedContext !== contextSignature()
+                    ? "Konteks meteorologi berubah. Muat ulang halaman."
+                    : null
+            );
+
+        button.disabled =
+            submitting ||
+            !meteorologyReady ||
+            Boolean(error);
+
+        if (error) {
+            showError(error);
+        } else {
+            clearError();
+        }
+
+        return error;
+    }
+
+    function updatePrecipitation() {
+        const source = rainSource.value;
+
+        rainRate.disabled = source !== "manual";
+        rainRate.required = source === "manual";
+        rainRate.placeholder = "";
+
+        if (source === "manual") {
+            rainRate.value = manualRainRate;
+
+            rainHelp.textContent =
+                "Nilai referensi Kerangka Formulasi 2: 2,5 mm/jam.";
+
+        } else if (source === "dataset") {
+            rainRate.value = "";
+            rainRate.placeholder = "Mengikuti dataset";
+
+            rainHelp.textContent =
+                "Intensitas mengikuti posisi dan waktu partikel.";
+
+        } else if (source === "imerg") {
+            rainRate.value = "";
+            rainRate.placeholder = "Mengikuti GPM IMERG";
+
+            rainHelp.textContent =
+                "NASA GPM IMERG Late Run, resolusi 0.1°, interval 30 menit.";
+
+        } else if (source === "none") {
+            rainRate.value = "0";
+
+            rainHelp.textContent =
+                "Tidak ada presipitasi: R = 0 mm/jam.";
+
+        } else {
+            rainRate.value = "";
+
+            rainHelp.textContent =
+                "Sumber presipitasi tidak valid.";
+        }
+
+        updateStatus();
+    }
+
+    function resetMeteorology() {
+        meteorologyReady = false;
+        meteorologyError = "";
+        meteorologyData = null;
+        remainingSeconds = null;
+        loadedContext = null;
+
+        button.disabled = true;
+
+        durationInput.removeAttribute("max");
+
+        timestepInput.value =
+            "Memuat parameter backend...";
+
+        coverageText.textContent =
+            "Memuat cakupan meteorologi...";
+
+        for (const [, id] of m6Mappings) {
+            setText(id, null);
+        }
+    }
+
+    async function loadM6() {
+        resetMeteorology();
+
+        const contextError = validateContext();
+
+        if (contextError) {
+            meteorologyError = contextError;
+            timestepInput.value = "Tidak tersedia";
+            coverageText.textContent = "Konteks meteorologi tidak valid.";
+            updateStatus();
+            return;
+        }
+
+        const requestedContext = contextSignature();
+
+        try {
+            const datasetId =
+                fieldValue("meteorology_dataset_id");
+
+            const params = new URLSearchParams({
+                latitude: fieldValue("latitude"),
+                longitude: fieldValue("longitude"),
+                time_index: fieldValue("time_index"),
+                start_time: fieldValue("start_time")
+            });
+
+            const response = await fetch(
+                `/simulations/meteorology/${encodeURIComponent(datasetId)}?${params}`,
+                { cache: "no-store" }
+            );
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(
+                    typeof data.detail === "string"
+                        ? data.detail
+                        : "Gagal memuat parameter meteorologi."
+                );
+            }
+
+            if (requestedContext !== contextSignature()) {
+                throw new Error(
+                    "Konteks meteorologi berubah saat pemuatan."
+                );
+            }
+
+            if (
+                Number(data.dataset_id) !==
+                numericValue("meteorology_dataset_id")
+            ) {
+                throw new Error("Dataset response tidak sesuai.");
+            }
+
+            if (
+                data.lower_time_index !==
+                numericValue("time_index")
+            ) {
+                throw new Error("Time index response tidak sesuai.");
+            }
+
+            if (
+                Date.parse(data.start_time) !==
+                Date.parse(fieldValue("start_time"))
+            ) {
+                throw new Error("Start time response tidak sesuai.");
+            }
+
+            const elapsed = data.elapsed_seconds;
+            const startElapsed = data.start_elapsed_seconds;
+
+            if (
+                !Array.isArray(elapsed) ||
+                elapsed.length < 2 ||
+                !elapsed.every(value =>
+                    typeof value === "number" &&
+                    Number.isFinite(value)
+                ) ||
+                !elapsed.every((value, index) =>
+                    index === 0 || value > elapsed[index - 1]
+                ) ||
+                typeof startElapsed !== "number" ||
+                !Number.isFinite(startElapsed)
+            ) {
+                throw new Error(
+                    "Cakupan waktu meteorologi tidak valid."
+                );
+            }
+
+            const firstElapsed = elapsed[0];
+            const lastElapsed = elapsed[elapsed.length - 1];
+
+            if (
+                startElapsed < firstElapsed ||
+                startElapsed >= lastElapsed
+            ) {
+                throw new Error(
+                    "Waktu awal tidak memiliki cakupan meteorologi."
+                );
+            }
+
+            if (!data.surface_info || !data.surface) {
+                throw new Error(
+                    "Dataset Surface Instant dan Accumulated belum tersedia."
+                );
+            }
+
+            const p = data.pbl || {};
+
+            for (const key of m6Required) {
+                if (
+                    typeof p[key] !== "number" ||
+                    !Number.isFinite(p[key]) ||
+                    p[key] <= 0
+                ) {
+                    throw new Error(
+                        `Parameter M6 ${key} tidak tersedia atau tidak valid.`
+                    );
+                }
+            }
+
+            remainingSeconds =
+                lastElapsed - startElapsed;
+
+            meteorologyData = data;
+            loadedContext = requestedContext;
+
+            durationInput.max =
+                String(remainingSeconds / 3600);
+
+            coverageText.textContent =
+                "Cakupan meteorologi tersisa: " +
+                `${formatNumber(remainingSeconds / 3600, 6)} jam ` +
+                `(${formatNumber(remainingSeconds, 3)} detik).`;
+
+            for (const [key, id, unit] of m6Mappings) {
+                setText(id, p[key], unit);
+            }
+
+            timestepInput.value =
+                formatNumber(p.timestep) + " detik";
+
+            meteorologyReady = true;
+            meteorologyError = "";
+
+        } catch (error) {
+            resetMeteorology();
+
+            meteorologyError =
+                error.message || "Gagal memuat meteorologi.";
+
+            timestepInput.value = "Tidak tersedia";
+
+            coverageText.textContent =
+                "Cakupan meteorologi tidak tersedia.";
+
+            console.error("Meteorology loading error:", error);
+        }
+
+        updateStatus();
+    }
+
+    rainSource.addEventListener(
+        "change",
+        updatePrecipitation
+    );
+
+    rainRate.addEventListener("input", () => {
+        if (rainSource.value === "manual") {
+            manualRainRate = rainRate.value;
+        }
+
+        updateStatus();
+    });
+
+    durationInput.addEventListener(
+        "input",
+        updateStatus
+    );
+
+    particlesInput.addEventListener(
+        "input",
+        updateStatus
+    );
+
+    form.addEventListener("submit", event => {
+        if (submitting) {
+            event.preventDefault();
+            return;
+        }
+
+        const error = updateStatus();
+
+        if (error || !meteorologyReady) {
+            event.preventDefault();
+
+            showError(
+                error || "Parameter meteorologi belum siap.",
+                true
+            );
+
+            return;
+        }
+
+        if (!form.checkValidity()) {
+            event.preventDefault();
+            form.reportValidity();
+            return;
+        }
+
+        if (event.defaultPrevented) {
+            return;
+        }
+
+        submitting = true;
+        button.disabled = true;
+
+        button.innerHTML =
+            '<span class="spinner-border spinner-border-sm me-2"></span> Memproses...';
+
+        const modalElement =
+            document.getElementById("simulationProgressModal");
+
+        if (window.bootstrap && bootstrap.Modal && modalElement) {
+            bootstrap.Modal
+                .getOrCreateInstance(modalElement)
+                .show();
+        }
+    });
+
+    function resetSimulationLoading() {
+        submitting = false;
+        button.innerHTML = originalButtonHTML;
+
+        const modalElement =
+            document.getElementById("simulationProgressModal");
+
+        if (modalElement) {
+            if (window.bootstrap && bootstrap.Modal) {
+                const modal =
+                    bootstrap.Modal.getInstance(modalElement);
+
+                if (modal) {
+                    modal.hide();
+                    modal.dispose();
+                }
+            }
+
+            modalElement.classList.remove("show");
+            modalElement.style.display = "none";
+            modalElement.setAttribute("aria-hidden", "true");
+            modalElement.removeAttribute("aria-modal");
+            modalElement.removeAttribute("role");
+        }
+
+        document.querySelectorAll(".modal-backdrop")
+            .forEach(element => element.remove());
+
+        document.body.classList.remove("modal-open");
+        document.body.style.removeProperty("overflow");
+        document.body.style.removeProperty("padding-right");
+
+        if (rainSource.value === "manual") {
+            manualRainRate = rainRate.value;
+        }
+
+        updatePrecipitation();
+        updateStatus();
+    }
+
+    window.addEventListener("pageshow", event => {
+        const navigation =
+            performance.getEntriesByType("navigation")[0];
+
+        if (
+            event.persisted ||
+            navigation?.type === "back_forward" ||
+            submitting
+        ) {
+            resetSimulationLoading();
+        }
+    });
+
+    window.addEventListener("pagehide", () => {
+        if (submitting) {
+            resetSimulationLoading();
+        }
+    });
+
+    updatePrecipitation();
+    loadM6();
+});
+</script>
+
+{% endblock %}

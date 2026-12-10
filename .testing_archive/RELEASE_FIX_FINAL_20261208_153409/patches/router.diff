@@ -1,0 +1,15 @@
+--- app/routers/pages.py.20261208_151935.bak
++++ app/routers/pages.py
+@@ -1562,6 +1562,12 @@
+     scavenging_b = BACKEND_SCAVENGING_B
+     if not user:
+         return RedirectResponse("/login", 303)
++
++    if eruption_duration > duration:
++        raise HTTPException(
++            status_code=400,
++            detail="Durasi simulasi harus lebih besar atau sama dengan durasi erupsi."
++        )
+ 
+     dataset = get_dataset_or_none(
+         db, meteorology_dataset_id, user

@@ -1,0 +1,21 @@
+{
+  "recorded_at": "2026-12-08T15:34:09.512795",
+  "python": "3.14.7 (main, Sep 13 2026, 08:30:29) [GCC 16.2.0]",
+  "python_executable": "/var/www/html/Environment_Python/FastAPI/bin/python3",
+  "platform": "Linux-7.1.5+kali-amd64-x86_64-with-glibc2.43",
+  "machine": "x86_64",
+  "hostname": "Venom",
+  "packages": {
+    "fastapi": "0.141.1",
+    "pydantic": "2.13.5",
+    "numpy": "2.5.3",
+    "scipy": "1.18.1",
+    "xarray": "2026.9.0",
+    "netCDF4": "1.7.4",
+    "rasterio": "1.5.2",
+    "shapely": "2.2.0",
+    "sqlalchemy": "2.0.51",
+    "uvicorn": "0.52.1"
+  },
+  "capture_scope": "RELEASE-FIX.5 archive environment"
+}

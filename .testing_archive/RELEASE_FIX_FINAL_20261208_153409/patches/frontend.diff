@@ -1,0 +1,17 @@
+--- app/templates/simulations/dispersion.html.20261208_151935.bak
++++ app/templates/simulations/dispersion.html
+@@ -528,9 +528,14 @@
+ 
+     function validateDuration() {
+         const duration = numericValue("duration");
++        const eruptionDuration = numericValue("eruption_duration");
+ 
+         if (!Number.isFinite(duration) || duration <= 0) {
+             return "Durasi simulasi harus lebih besar dari nol.";
++        }
++
++        if (duration < eruptionDuration) {
++            return "Durasi simulasi harus lebih besar atau sama dengan durasi erupsi.";
+         }
+ 
+         const durationSeconds = duration * 3600;

@@ -1,0 +1,83 @@
+{
+  "project": "Website_Volcanic",
+  "framework": "Kerangka Formulasi 2",
+  "release": "RELEASE-FIX",
+  "created_at": "2026-12-08T15:34:09.534513",
+  "archive_state": "Candidate archive; closure requires successful final checksum verification.",
+  "issue": "Release time di luar durasi simulasi.",
+  "confirmed_validation_gap": "Eruption duration greater than simulation duration was previously accepted.",
+  "original_failed_request_parameters": "NOT AVAILABLE",
+  "validation_rule": "eruption_duration <= duration",
+  "modified_production_files": [
+    "app/schemas/simulation.py",
+    "app/routers/pages.py",
+    "app/templates/simulations/dispersion.html"
+  ],
+  "stages": {
+    "DEM-FIX": "CLOSED",
+    "RELEASE-FIX.1.A": "CLOSED",
+    "RELEASE-FIX.1.B": "CLOSED",
+    "RELEASE-FIX.1.C": "CLOSED",
+    "RELEASE-FIX.2": {
+      "status": "CLOSED",
+      "passed": 69,
+      "failed": 0
+    },
+    "RELEASE-FIX.3.A": {
+      "status": "CLOSED",
+      "passed": 130,
+      "failed": 0
+    },
+    "RELEASE-FIX.3.B": {
+      "status": "CLOSED"
+    },
+    "RELEASE-FIX.3.C": {
+      "status": "CLOSED",
+      "passed": 219,
+      "failed": 0
+    },
+    "RELEASE-FIX.4.A": {
+      "status": "CLOSED",
+      "passed": 85,
+      "failed": 0
+    },
+    "RELEASE-FIX.4.B": {
+      "status": "CLOSED",
+      "passed": 179,
+      "failed": 0,
+      "simulations_completed": 4
+    }
+  },
+  "resolved_test_harness_failures": [
+    {
+      "stage": "RELEASE-FIX.3.C",
+      "cause": "Wrong execution host",
+      "resolution": "Retest on Venom"
+    },
+    {
+      "stage": "RELEASE-FIX.4",
+      "cause": "Original schema class identity mismatch",
+      "resolution": "Test-only model_construct adapter verified by RELEASE-FIX.4.A"
+    }
+  ],
+  "integrity": {
+    "service_modules_unchanged": 21,
+    "verified_inputs": 31,
+    "archived_source_snapshots": 28,
+    "modified_service_modules": 0,
+    "physical_formulas_modified": false,
+    "dem_fix_preserved": true,
+    "physics_baseline_updated": false,
+    "database_access_by_harness": false
+  },
+  "limitations": [
+    "Previous stage results are recorded evidence.",
+    "Historical R10 baseline unavailable.",
+    "Full simulation JSON not retained.",
+    "Raw historical terminal logs not included.",
+    "NetCDF files referenced by hashes, not copied.",
+    "No full production endpoint integration run.",
+    "Frontend tested using JavaScript mock DOM.",
+    "Physics regression covers two valid scenarios."
+  ]
+}

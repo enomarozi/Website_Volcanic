@@ -1,0 +1,65 @@
+{
+  "project": "Website_Volcanic",
+  "stage": "DEM-FIX",
+  "status": "PASS",
+  "closure": "CLOSED",
+  "evidence_type": "recorded_test_summary",
+  "archive_created": "2026-12-08T14:34:15.812776",
+  "historical_baseline": "UNAVAILABLE",
+  "baseline_regenerated": false,
+  "modified_file": "app/services/terrain_service.py",
+  "modified_methods": [
+    "elevation_at"
+  ],
+  "boundary_retest": {
+    "pass": 8,
+    "fail": 0,
+    "latitude": -5.9999975408,
+    "longitude": 104.7472114614,
+    "elevation": 0.0,
+    "status": "ocean"
+  },
+  "terrain_regression": {
+    "pass": 14,
+    "fail": 0
+  },
+  "differential_regression": {
+    "initial_pass": 45,
+    "initial_fail": 3,
+    "failure_reason": "Invalid mass balance assertion",
+    "different_fields": 0,
+    "random_seed": 42,
+    "total_particles": 500,
+    "duration_seconds": 21600,
+    "result_sha256": "694b8d45d67a30005ac96deae2eb86fc41bf6c3e9924d68d6821c08f61ab96ae",
+    "mass_closure_percent": 100.0,
+    "relative_residual": 2.088175805862e-17
+  },
+  "mass_balance_assertion_retest": {
+    "pass": 21,
+    "fail": 0,
+    "input": "recorded_simulation_output"
+  },
+  "final_integrity": {
+    "total": 79,
+    "pass": 79,
+    "fail": 0,
+    "service_modules": 21,
+    "files_verified": 25
+  },
+  "limitations": [
+    "Historical baseline artifacts unavailable",
+    "Differential regression is new validation evidence",
+    "Mass balance retest used recorded output",
+    "Equivalence limited to tested configuration",
+    "Full simulation output JSON not preserved"
+  ],
+  "input_hashes": {
+    "app/services/terrain_service.py": "798402406c21bc12f760ed3c7741237b21c02a3759e7be32dda5f30ec111b4c4",
+    "app/services/terrain_service.py.20261208_140534.bak": "5fac8a9b1932bfab4a28b934566947a9978f0431e4ab72fff1521dfb482283b2",
+    "app/services/simulation.py": "dad034c3770955e02326d925c7046a15e5771c952240a7e95ca83ea31f5acae9",
+    "data/meteorology/gfs_upper_20261130061233825644.nc": "f1f194f7ea85dc3efd7cc5ef00f3cb8a8600235f96b9a1d76bb6d15de9ed0cf9",
+    "data/meteorology/gfs_instant_20261130061233825644.nc": "de9c5d654f8fcc45a7ed3f207875ea8fdb1a67c3fd0b2e87f88257bcc16f62bc",
+    "data/meteorology/gfs_accum_20261130061233825644.nc": "fa3415e7d6fe910bed07e0937d322d04ea890e24c6d294ba9002e38b6af33c4d"
+  }
+}

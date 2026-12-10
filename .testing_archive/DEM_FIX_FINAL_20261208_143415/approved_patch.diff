@@ -1,0 +1,32 @@
+--- terrain_service_original.py
++++ terrain_service_patched.py
+@@ -169,7 +169,28 @@
+                 f"daratan ({lat}, {lon})."
+             )
+ 
+-        tile, dataset = self._find_dataset(lat, lon)
++        try:
++            tile, dataset = self._find_dataset(lat, lon)
++        except ValueError as exc:
++            if not str(exc).startswith(
++                "Tidak ada raster DEM yang mencakup koordinat "
++            ):
++                raise
++
++            if self.is_land(lat, lon):
++                raise
++
++            return {
++                "elevation": 0.0,
++                "latitude": lat,
++                "longitude": lon,
++                "terrain_raster": None,
++                "terrain_tile": tile,
++                "dem_source": "Sea level (Natural Earth land mask)",
++                "resolution": None,
++                "crs": "EPSG:4326",
++                "status": "ocean"
++            }
+ 
+         if not (
+             dataset.bounds.left <= lon <= dataset.bounds.right

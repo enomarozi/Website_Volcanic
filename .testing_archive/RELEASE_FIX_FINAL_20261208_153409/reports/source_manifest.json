@@ -1,0 +1,178 @@
+{
+  "production_files": {
+    "app/schemas/simulation.py": "72a29f5a84f01b6b45f8e3cf857922609a54a03291cd33c14b50bd8d5a5ac63e",
+    "app/routers/pages.py": "d8747c221739843b18e53b0b63bd14498a6ac18480df4bc519c523b1bb218b68",
+    "app/templates/simulations/dispersion.html": "8233481b1c0bfcac35fa3246154730fe909c4d3b80f659bb89cfd58dbb529a52",
+    "app/templates/simulations/source_config.html": "bd719bcc231cd16a2e1ccda39941cb23e0112f9b2659b7db51f31fc3e8b53f84",
+    "app/schemas/simulation.py.20261208_151935.bak": "1205add34007bcd4316695b2152e47b6b907af15caf04217693cf1daeca1c302",
+    "app/routers/pages.py.20261208_151935.bak": "52b510e34516b440b35088dac7025a1505a067c42cdce957a993d8465c952e99",
+    "app/templates/simulations/dispersion.html.20261208_151935.bak": "cab9bb46515b2c8b9e8a1e314b27841151ff3d79caab67e37aa079271f618caa",
+    "data/meteorology/gfs_upper_20261130061233825644.nc": "f1f194f7ea85dc3efd7cc5ef00f3cb8a8600235f96b9a1d76bb6d15de9ed0cf9",
+    "data/meteorology/gfs_instant_20261130061233825644.nc": "de9c5d654f8fcc45a7ed3f207875ea8fdb1a67c3fd0b2e87f88257bcc16f62bc",
+    "data/meteorology/gfs_accum_20261130061233825644.nc": "fa3415e7d6fe910bed07e0937d322d04ea890e24c6d294ba9002e38b6af33c4d",
+    "app/services/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "app/services/auth.py": "f33938115a40e34a7ea959c1b4653520da7d42446c442cd863b14e1068eefcc7",
+    "app/services/concentration.py": "25308297256c308b4e45e8ad78ee3efb2829bb2b7ba2020a616a34be8a4c7fcc",
+    "app/services/deposition.py": "48839df36426e2e5c45b34c2a35965954c12d970aa829473bd2c435c1dff30ec",
+    "app/services/deposition_grid.py": "fa2955aff41bbe2c559e4c7dd8f9a659ba1b3b4e4a9fed943906c485596ee86b",
+    "app/services/dispersion.py": "a9020e645ede7495bdabcfab4438e55603a42d67a7a61d89ed1feef5191b6354",
+    "app/services/eruption.py": "1f526687400ea83851c6c2e80b7aa2bda242b0b9aa3b660a3560ad0f29a9fd1e",
+    "app/services/geojson.py": "91f08d6abdf7d18db137e4d2fb6627528d30e85d7120cbb80bed8fb45b850b66",
+    "app/services/imerg_source.py": "17c0292d865429f832f335658493eaca0534468412be52f2a06e559965fb5ef7",
+    "app/services/landcover.py": "c423e9a8eab30809d974876886f2aa8c094f06c14ef136e59ad78abd9236e419",
+    "app/services/mass_balance.py": "40b48b7a58162d67e32750e12e45c3722aefea37c299920ed7321c5142e57565",
+    "app/services/meteorology.py": "eaffec5b03d001c4e117a7f231c7b7ddb587792e2d1a6916e98ac94e596ba116",
+    "app/services/netcdf_validator.py": "f9d96b4fe37ae3f407c0439aa4d402f8b28b40939fbce5f18b5ef990ffe5ab5b",
+    "app/services/noaa_source.py": "81f7526cc66b996fc2fbe3b5a1b5d495f67f0e0176b4ffd147984f34372c8129",
+    "app/services/particle.py": "712650f8bc8806d45c4dc9d7412c9a4df7012f5bd578a7d1ab50e97839513f95",
+    "app/services/particle_simulation.py": "a1ebe1b8d5878273ed143e77ed3ac34381df86f01a27cc26637ab4745cc83294",
+    "app/services/precipitation.py": "839c0cd3e7d913716b7a163bf5b0ea55cc4910086adff3e3395fd0895857424f",
+    "app/services/simulation.py": "dad034c3770955e02326d925c7046a15e5771c952240a7e95ca83ea31f5acae9",
+    "app/services/surface_meteorology.py": "eb07d862d9ec46da17442285419280643f41e36469119aa821299edff6136584",
+    "app/services/terrain_service.py": "798402406c21bc12f760ed3c7741237b21c02a3759e7be32dda5f30ec111b4c4",
+    "app/services/turbulence.py": "196d3e0220c8b812a264248dd1eabbf5e6cc41cd203138a31717cb24d2f0675a"
+  },
+  "archived_sources": {
+    "source/schemas/simulation.py": {
+      "original_path": "app/schemas/simulation.py",
+      "sha256": "72a29f5a84f01b6b45f8e3cf857922609a54a03291cd33c14b50bd8d5a5ac63e",
+      "size_bytes": 2306
+    },
+    "source/routers/pages.py": {
+      "original_path": "app/routers/pages.py",
+      "sha256": "d8747c221739843b18e53b0b63bd14498a6ac18480df4bc519c523b1bb218b68",
+      "size_bytes": 70677
+    },
+    "source/templates/simulations/dispersion.html": {
+      "original_path": "app/templates/simulations/dispersion.html",
+      "sha256": "8233481b1c0bfcac35fa3246154730fe909c4d3b80f659bb89cfd58dbb529a52",
+      "size_bytes": 32785
+    },
+    "source/templates/simulations/source_config.html": {
+      "original_path": "app/templates/simulations/source_config.html",
+      "sha256": "bd719bcc231cd16a2e1ccda39941cb23e0112f9b2659b7db51f31fc3e8b53f84",
+      "size_bytes": 18043
+    },
+    "source/services/__init__.py": {
+      "original_path": "app/services/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size_bytes": 0
+    },
+    "source/services/auth.py": {
+      "original_path": "app/services/auth.py",
+      "sha256": "f33938115a40e34a7ea959c1b4653520da7d42446c442cd863b14e1068eefcc7",
+      "size_bytes": 702
+    },
+    "source/services/concentration.py": {
+      "original_path": "app/services/concentration.py",
+      "sha256": "25308297256c308b4e45e8ad78ee3efb2829bb2b7ba2020a616a34be8a4c7fcc",
+      "size_bytes": 11605
+    },
+    "source/services/deposition.py": {
+      "original_path": "app/services/deposition.py",
+      "sha256": "48839df36426e2e5c45b34c2a35965954c12d970aa829473bd2c435c1dff30ec",
+      "size_bytes": 10022
+    },
+    "source/services/deposition_grid.py": {
+      "original_path": "app/services/deposition_grid.py",
+      "sha256": "fa2955aff41bbe2c559e4c7dd8f9a659ba1b3b4e4a9fed943906c485596ee86b",
+      "size_bytes": 5373
+    },
+    "source/services/dispersion.py": {
+      "original_path": "app/services/dispersion.py",
+      "sha256": "a9020e645ede7495bdabcfab4438e55603a42d67a7a61d89ed1feef5191b6354",
+      "size_bytes": 16818
+    },
+    "source/services/eruption.py": {
+      "original_path": "app/services/eruption.py",
+      "sha256": "1f526687400ea83851c6c2e80b7aa2bda242b0b9aa3b660a3560ad0f29a9fd1e",
+      "size_bytes": 5918
+    },
+    "source/services/geojson.py": {
+      "original_path": "app/services/geojson.py",
+      "sha256": "91f08d6abdf7d18db137e4d2fb6627528d30e85d7120cbb80bed8fb45b850b66",
+      "size_bytes": 6943
+    },
+    "source/services/imerg_source.py": {
+      "original_path": "app/services/imerg_source.py",
+      "sha256": "17c0292d865429f832f335658493eaca0534468412be52f2a06e559965fb5ef7",
+      "size_bytes": 7363
+    },
+    "source/services/landcover.py": {
+      "original_path": "app/services/landcover.py",
+      "sha256": "c423e9a8eab30809d974876886f2aa8c094f06c14ef136e59ad78abd9236e419",
+      "size_bytes": 7237
+    },
+    "source/services/mass_balance.py": {
+      "original_path": "app/services/mass_balance.py",
+      "sha256": "40b48b7a58162d67e32750e12e45c3722aefea37c299920ed7321c5142e57565",
+      "size_bytes": 1942
+    },
+    "source/services/meteorology.py": {
+      "original_path": "app/services/meteorology.py",
+      "sha256": "eaffec5b03d001c4e117a7f231c7b7ddb587792e2d1a6916e98ac94e596ba116",
+      "size_bytes": 34098
+    },
+    "source/services/netcdf_validator.py": {
+      "original_path": "app/services/netcdf_validator.py",
+      "sha256": "f9d96b4fe37ae3f407c0439aa4d402f8b28b40939fbce5f18b5ef990ffe5ab5b",
+      "size_bytes": 3365
+    },
+    "source/services/noaa_source.py": {
+      "original_path": "app/services/noaa_source.py",
+      "sha256": "81f7526cc66b996fc2fbe3b5a1b5d495f67f0e0176b4ffd147984f34372c8129",
+      "size_bytes": 44836
+    },
+    "source/services/particle.py": {
+      "original_path": "app/services/particle.py",
+      "sha256": "712650f8bc8806d45c4dc9d7412c9a4df7012f5bd578a7d1ab50e97839513f95",
+      "size_bytes": 7472
+    },
+    "source/services/particle_simulation.py": {
+      "original_path": "app/services/particle_simulation.py",
+      "sha256": "a1ebe1b8d5878273ed143e77ed3ac34381df86f01a27cc26637ab4745cc83294",
+      "size_bytes": 4505
+    },
+    "source/services/precipitation.py": {
+      "original_path": "app/services/precipitation.py",
+      "sha256": "839c0cd3e7d913716b7a163bf5b0ea55cc4910086adff3e3395fd0895857424f",
+      "size_bytes": 3011
+    },
+    "source/services/simulation.py": {
+      "original_path": "app/services/simulation.py",
+      "sha256": "dad034c3770955e02326d925c7046a15e5771c952240a7e95ca83ea31f5acae9",
+      "size_bytes": 81470
+    },
+    "source/services/surface_meteorology.py": {
+      "original_path": "app/services/surface_meteorology.py",
+      "sha256": "eb07d862d9ec46da17442285419280643f41e36469119aa821299edff6136584",
+      "size_bytes": 31969
+    },
+    "source/services/terrain_service.py": {
+      "original_path": "app/services/terrain_service.py",
+      "sha256": "798402406c21bc12f760ed3c7741237b21c02a3759e7be32dda5f30ec111b4c4",
+      "size_bytes": 10122
+    },
+    "source/services/turbulence.py": {
+      "original_path": "app/services/turbulence.py",
+      "sha256": "196d3e0220c8b812a264248dd1eabbf5e6cc41cd203138a31717cb24d2f0675a",
+      "size_bytes": 3871
+    },
+    "original/simulation.py": {
+      "original_path": "app/schemas/simulation.py.20261208_151935.bak",
+      "sha256": "1205add34007bcd4316695b2152e47b6b907af15caf04217693cf1daeca1c302",
+      "size_bytes": 2024
+    },
+    "original/pages.py": {
+      "original_path": "app/routers/pages.py.20261208_151935.bak",
+      "sha256": "52b510e34516b440b35088dac7025a1505a067c42cdce957a993d8465c952e99",
+      "size_bytes": 70484
+    },
+    "original/dispersion.html": {
+      "original_path": "app/templates/simulations/dispersion.html.20261208_151935.bak",
+      "sha256": "cab9bb46515b2c8b9e8a1e314b27841151ff3d79caab67e37aa079271f618caa",
+      "size_bytes": 32575
+    }
+  },
+  "dem_fix_reference": ".testing_archive/DEM_FIX_FINAL_20261208_143415/source/services"
+}

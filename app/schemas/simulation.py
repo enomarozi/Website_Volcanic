@@ -42,3 +42,14 @@ class SimulationConfig(BaseModel):
                     "Precipitation rate wajib diisi untuk mode manual."
                 )
         return self
+
+
+    @model_validator(mode="after")
+    def validate_simulation_duration(self):
+        if self.eruption_duration > self.duration:
+            raise ValueError(
+                "Durasi simulasi harus lebih besar atau sama dengan durasi erupsi."
+            )
+
+        return self
+
