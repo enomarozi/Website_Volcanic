@@ -11,6 +11,9 @@ class SurfaceMeteorologyService:
         self.instant_file = Path(instant_file)
         self.accum_file = Path(accum_file)
         self.data = None
+        self._spatial_bounds = None
+        self._elapsed_array = None
+        self._time_coverage = None
 
     @staticmethod
     def _times(variable):
@@ -336,8 +339,36 @@ class SurfaceMeteorologyService:
 
         try:
             self._validate()
+
+            data = self.data
+
+            self._spatial_bounds = (
+                np.min(data["latitude"]),
+                np.max(data["latitude"]),
+                np.min(data["longitude"]),
+                np.max(data["longitude"]),
+            )
+
+            times = data["instant_times"]
+
+            self._elapsed_array = np.asarray([
+                self._seconds_between(
+                    times[0],
+                    time
+                )
+                for time in times
+            ], dtype=float)
+
+            self._time_coverage = self._seconds_between(
+                data["instant_times"][0],
+                data["instant_times"][-1]
+            )
+
         except Exception:
             self.data = None
+            self._spatial_bounds = None
+            self._elapsed_array = None
+            self._time_coverage = None
             raise
 
         return self.data
@@ -589,10 +620,13 @@ class SurfaceMeteorologyService:
 
         elapsed = float(elapsed_seconds)
 
-        coverage = self._seconds_between(
-            data["instant_times"][0],
-            data["instant_times"][-1]
-        )
+        coverage = self._time_coverage
+
+        if coverage is None:
+            coverage = self._seconds_between(
+                data["instant_times"][0],
+                data["instant_times"][-1]
+            )
 
         if not np.isfinite(elapsed):
             raise ValueError(
@@ -896,15 +930,18 @@ class SurfaceMeteorologyService:
             elapsed_seconds
         )
 
-        times = data["instant_times"]
+        elapsed = self._elapsed_array
 
-        elapsed = np.asarray([
-            self._seconds_between(
-                times[0],
-                time
-            )
-            for time in times
-        ], dtype=float)
+        if elapsed is None:
+            times = data["instant_times"]
+
+            elapsed = np.asarray([
+                self._seconds_between(
+                    times[0],
+                    time
+                )
+                for time in times
+            ], dtype=float)
 
         return int(
             np.searchsorted(
@@ -938,19 +975,29 @@ class SurfaceMeteorologyService:
                 "Koordinat Surface tidak valid."
             )
 
+        bounds = self._spatial_bounds
+
+        if bounds is None:
+            bounds = (
+                np.min(data["latitude"]),
+                np.max(data["latitude"]),
+                np.min(data["longitude"]),
+                np.max(data["longitude"]),
+            )
+
         if not (
-            np.min(data["latitude"])
+            bounds[0]
             <= latitude
-            <= np.max(data["latitude"])
+            <= bounds[1]
         ):
             raise ValueError(
                 "Latitude di luar cakupan Surface."
             )
 
         if not (
-            np.min(data["longitude"])
+            bounds[2]
             <= longitude
-            <= np.max(data["longitude"])
+            <= bounds[3]
         ):
             raise ValueError(
                 "Longitude di luar cakupan Surface."
@@ -1261,3 +1308,6 @@ class SurfaceMeteorologyService:
     def close(self):
         self._surface_profile_cached.cache_clear()
         self.data = None
+        self._spatial_bounds = None
+        self._elapsed_array = None
+        self._time_coverage = None

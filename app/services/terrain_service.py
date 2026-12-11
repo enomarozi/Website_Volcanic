@@ -32,6 +32,7 @@ class TerrainService:
         self.timeout = timeout
         self.datasets = OrderedDict()
         self.lock = RLock()
+
         land_file = base_dir / "data/terrain/natural_earth/ne_10m_land.shp"
         if not land_file.is_file():
             raise FileNotFoundError(f"Mask daratan tidak ditemukan: {land_file}")
@@ -139,13 +140,20 @@ class TerrainService:
                 _, old_dataset = self.datasets.popitem(last=False)
                 old_dataset.close()
 
+
             return dataset
     def tile_available(self, lat, lon):
         tile = self.tile_name(lat, lon)
+
+        if tile in self.available_tiles:
+            return True
+
         path = self.tile_path(tile)
-        return tile in self.available_tiles or (
+
+        return (
             path.is_file() and self._valid_raster(path)
         )
+
     def elevation_at(self, lat, lon):
         lat, lon = float(lat), float(lon)
         tile = self.tile_name(lat, lon)

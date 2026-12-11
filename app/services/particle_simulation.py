@@ -1,6 +1,17 @@
 
 import math
+import os
 import numpy as np
+
+from app.services.particle_simulation_kernels import (
+    particle_derivative,
+    rk4_intermediate,
+    rk4_final
+)
+
+USE_NUMBA_PARTICLE = (
+    os.environ.get("VOLCANIC_NUMBA", "1") == "1"
+)
 
 class ParticleSimulationService:
     def __init__(self, meteorology, turbulence=None, particle=None, seed=42):
@@ -15,7 +26,11 @@ class ParticleSimulationService:
         lon = float(longitude)
         alt = float(altitude)
 
-        if not all(math.isfinite(x) for x in (lat, lon, alt)):
+        if not (
+            math.isfinite(lat)
+            and math.isfinite(lon)
+            and math.isfinite(alt)
+        ):
             raise ValueError("Invalid particle coordinates.")
 
         if not -90 <= lat <= 90:
@@ -36,7 +51,11 @@ class ParticleSimulationService:
             "w": float(wind["w"])
         }
 
-        if not all(math.isfinite(x) for x in result.values()):
+        if not (
+            math.isfinite(result["u"])
+            and math.isfinite(result["v"])
+            and math.isfinite(result["w"])
+        ):
             raise ValueError("GFS wind components contain non-finite values.")
 
         return result
@@ -49,6 +68,16 @@ class ParticleSimulationService:
         cos_lat = math.cos(math.radians(lat))
         if abs(cos_lat) < 1e-8:
             raise ValueError("Longitude integration is unstable near the poles.")
+
+        if USE_NUMBA_PARTICLE:
+            return particle_derivative(
+                wind["u"],
+                wind["v"],
+                wind["w"],
+                cos_lat,
+                settling_velocity,
+                turbulence_velocity
+            )
 
         return np.array([
             v / 111320.0,
@@ -77,18 +106,17 @@ class ParticleSimulationService:
         def derivative(position, offset):
             t = t0 + offset if continuous else time_index
 
-            sample_position = position.copy()
-            sample_position[2] = max(0.0, sample_position[2])
+            sample_altitude = max(0.0, position[2])
 
             wind = self.velocity(
-                sample_position[0],
-                sample_position[1],
-                sample_position[2],
+                position[0],
+                position[1],
+                sample_altitude,
                 t
             )
 
             return self._derivative(
-                sample_position,
+                position,
                 wind,
                 settling_velocity,
                 turb
@@ -96,9 +124,23 @@ class ParticleSimulationService:
 
         try:
             k1,w1=derivative(pos,0.0)
-            k2,_=derivative(pos+0.5*dt*k1,0.5*dt)
-            k3,_=derivative(pos+0.5*dt*k2,0.5*dt)
-            k4,_=derivative(pos+dt*k3,dt)
+            if USE_NUMBA_PARTICLE:
+                k2,_=derivative(
+                    rk4_intermediate(pos,0.5*dt,k1),
+                    0.5*dt
+                )
+                k3,_=derivative(
+                    rk4_intermediate(pos,0.5*dt,k2),
+                    0.5*dt
+                )
+                k4,_=derivative(
+                    rk4_intermediate(pos,dt,k3),
+                    dt
+                )
+            else:
+                k2,_=derivative(pos+0.5*dt*k1,0.5*dt)
+                k3,_=derivative(pos+0.5*dt*k2,0.5*dt)
+                k4,_=derivative(pos+dt*k3,dt)
         except ValueError as exc:
             raise ValueError(
                 f"RK4 error: {exc} | "
@@ -109,7 +151,10 @@ class ParticleSimulationService:
                 f"time={t0}"
             ) from exc
 
-        out=pos+(dt/6.0)*(k1+2*k2+2*k3+k4)
+        if USE_NUMBA_PARTICLE:
+            out=rk4_final(pos,dt,k1,k2,k3,k4)
+        else:
+            out=pos+(dt/6.0)*(k1+2*k2+2*k3+k4)
         if not np.all(np.isfinite(out)) or not -90<=out[0]<=90:
             raise ValueError("RK4 produced invalid particle coordinates.")
 

@@ -1,6 +1,6 @@
 
 import math
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 
 
 class ConcentrationService:
@@ -127,6 +127,7 @@ class ConcentrationService:
         origin_latitude = float(origin_latitude)
         origin_longitude = float(origin_longitude)
 
+
         prepared = []
         all_times = set()
 
@@ -177,39 +178,90 @@ class ConcentrationService:
             all_times.update(state_times)
 
         times = sorted(all_times)
+
+
         series = []
         final_grid = {}
         max_concentration = 0.0
         max_cells = 0
 
-        for t in times:
-            cells = {}
+        volume_cache = {}
+        cell_value_cache = {}
 
-            for particle in prepared:
-                if t + 1e-9 < particle["release_time"]:
-                    continue
+        # Preserve the exact original time tolerance.
+        cutoffs = [t + 1e-9 for t in times]
 
-                deposition_time = particle["deposition_time"]
+        snapshot_count = len(times)
 
-                if (
-                    active_only
-                    and particle["status"] == "deposited"
-                    and deposition_time is not None
-                    and deposition_time <= t + 1e-9
-                ):
-                    continue
+        events = {}
 
-                index = bisect_right(
-                    particle["times"],
-                    t + 1e-9
-                ) - 1
+        masses = [
+            particle["mass"]
+            for particle in prepared
+        ]
 
-                if index < 0:
-                    continue
+        grid_index = self.grid_index
 
-                state = particle["states"][index]
 
-                key = self.grid_index(
+        # ==========================================
+        # BUILD PARTICLE EVENTS
+        # ==========================================
+
+        for pid, particle in enumerate(prepared):
+
+            state_times = particle["times"]
+            states = particle["states"]
+
+            first_snapshot = bisect_left(
+                cutoffs,
+                particle["release_time"]
+            )
+
+            first_snapshot = max(
+                first_snapshot,
+                bisect_left(
+                    cutoffs,
+                    state_times[0]
+                )
+            )
+
+            last_snapshot = snapshot_count
+
+            deposition_time = particle["deposition_time"]
+
+            if (
+                active_only
+                and particle["status"] == "deposited"
+                and deposition_time is not None
+                and not math.isnan(deposition_time)
+            ):
+
+                last_snapshot = bisect_left(
+                    cutoffs,
+                    deposition_time
+                )
+
+            if first_snapshot >= last_snapshot:
+                continue
+
+
+            # Select the same state as the original
+            # bisect_right / cursor algorithm.
+
+            index = bisect_right(
+                state_times,
+                cutoffs[first_snapshot]
+            ) - 1
+
+            current_snapshot = first_snapshot
+            previous_key = None
+
+
+            while current_snapshot < last_snapshot:
+
+                state = states[index]
+
+                key = grid_index(
                     state["latitude"],
                     state["longitude"],
                     state["altitude"],
@@ -220,23 +272,211 @@ class ConcentrationService:
                     dz
                 )
 
-                cells[key] = (
-                    cells.get(key, 0.0)
-                    + particle["mass"]
+                if key != previous_key:
+
+                    events.setdefault(
+                        current_snapshot, []
+                    ).append(
+                        (pid, key)
+                    )
+
+                    previous_key = key
+
+
+                next_index = index + 1
+
+                if next_index >= len(state_times):
+                    break
+
+                next_snapshot = bisect_left(
+                    cutoffs,
+                    state_times[next_index],
+                    lo=current_snapshot + 1
                 )
+
+                if next_snapshot >= last_snapshot:
+                    break
+
+                current_snapshot = next_snapshot
+
+                index = bisect_right(
+                    state_times,
+                    cutoffs[current_snapshot],
+                    lo=next_index
+                ) - 1
+
+
+            # Remove deposited particles at exactly
+            # the same snapshot as the original.
+
+            if last_snapshot < snapshot_count:
+
+                events.setdefault(
+                    last_snapshot, []
+                ).append(
+                    (pid, None)
+                )
+
+
+        # ==========================================
+        # ACTIVE GRID MEMBERSHIP
+        # ==========================================
+
+        memberships = {}
+        particle_cells = {}
+
+        cell_masses = {}
+        first_members = {}
+
+
+
+        # ==========================================
+        # PROCESS SNAPSHOTS
+        # ==========================================
+
+        for snapshot_index, t in enumerate(times):
+
+            changed = set()
+
+            for pid, new_key in events.pop(
+                snapshot_index, ()
+            ):
+
+
+                old_key = particle_cells.get(pid)
+
+                if old_key == new_key:
+                    continue
+
+
+                # Remove previous membership.
+
+                if old_key is not None:
+
+                    members = memberships[old_key]
+
+                    members.remove(pid)
+
+                    changed.add(old_key)
+
+                    if not members:
+                        del memberships[old_key]
+
+
+                # Add new membership.
+
+                if new_key is None:
+
+                    particle_cells.pop(pid, None)
+
+                else:
+
+                    memberships.setdefault(
+                        new_key, set()
+                    ).add(pid)
+
+                    particle_cells[pid] = new_key
+
+                    changed.add(new_key)
+
+
+            # ======================================
+            # RECOMPUTE ONLY CHANGED CELLS
+            # ======================================
+
+            for key in changed:
+
+                cell_value_cache.pop(key, None)
+
+                members = memberships.get(key)
+
+                if not members:
+
+                    cell_masses.pop(key, None)
+                    first_members.pop(key, None)
+
+                    continue
+
+
+                # Preserve original particle order.
+                ordered_members = sorted(members)
+
+                mass = 0.0
+
+                for pid in ordered_members:
+
+                    # Same floating-point addition
+                    # order as the original algorithm.
+                    mass = mass + masses[pid]
+
+
+                cell_masses[key] = mass
+
+                first_members[key] = ordered_members[0]
+
+
+
+            # Preserve original dictionary insertion
+            # order, based on the first particle
+            # encountered in each grid cell.
+
+            cells = {
+                key: cell_masses[key]
+                for key in sorted(
+                    cell_masses,
+                    key=first_members.__getitem__
+                )
+            }
 
             output = []
-            snapshot = {}
+
+            is_final_snapshot = (
+                snapshot_index == snapshot_count - 1
+            )
+
+            snapshot = {} if is_final_snapshot else None
 
             for (i, j, k), mass in cells.items():
-                lat = origin_latitude + (i + 0.5) * dlat
-                lon = origin_longitude + (j + 0.5) * dlon
 
-                volume = self.cell_volume(
-                    lat, dlat, dlon, dz
-                )
+                key = (i, j, k)
+                cached = cell_value_cache.get(key)
 
-                concentration = mass / volume
+                if cached is None:
+
+                    lat = origin_latitude + (i + 0.5) * dlat
+                    lon = origin_longitude + (j + 0.5) * dlon
+
+                    volume = volume_cache.get(i)
+
+                    if volume is None:
+                        volume = self.cell_volume(
+                            lat, dlat, dlon, dz
+                        )
+
+                        volume_cache[i] = volume
+
+                    concentration = mass / volume
+                    altitude = (k + 0.5) * dz
+
+                    cached = (
+                        lat,
+                        lon,
+                        altitude,
+                        volume,
+                        concentration
+                    )
+
+                    cell_value_cache[key] = cached
+
+                else:
+
+                    (
+                        lat,
+                        lon,
+                        altitude,
+                        volume,
+                        concentration
+                    ) = cached
 
                 item = {
                     "i": i,
@@ -244,7 +484,7 @@ class ConcentrationService:
                     "k": k,
                     "latitude": lat,
                     "longitude": lon,
-                    "altitude": (k + 0.5) * dz,
+                    "altitude": altitude,
                     "mass": mass,
                     "volume": volume,
                     "concentration": concentration
@@ -252,11 +492,13 @@ class ConcentrationService:
 
                 output.append(item)
 
-                snapshot[str((i, j, k))] = {
-                    "mass": mass,
-                    "volume": volume,
-                    "concentration": concentration
-                }
+                if is_final_snapshot:
+
+                    snapshot[str((i, j, k))] = {
+                        "mass": mass,
+                        "volume": volume,
+                        "concentration": concentration
+                    }
 
                 max_concentration = max(
                     max_concentration,
@@ -270,7 +512,11 @@ class ConcentrationService:
                 "cells": output
             })
 
-            final_grid = snapshot
+            if is_final_snapshot:
+                final_grid = snapshot
+
+
+
 
         return {
             "time_series": series,

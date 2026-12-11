@@ -1,9 +1,16 @@
 
 from pathlib import Path
-from datetime import datetime
+import os
 import math
 import numpy as np
 from netCDF4 import Dataset, num2date
+
+from app.services.meteorology_kernels import (
+    grid_bounds,
+    bilinear_values
+)
+
+USE_NUMBA = os.environ.get("VOLCANIC_NUMBA", "1") == "1"
 
 
 class MeteorologyService:
@@ -14,6 +21,9 @@ class MeteorologyService:
         self.dataset = None
         self.data = None
         self._time_info = None
+        self._elapsed_array = None
+        self._last_spatial_key = None
+        self._last_spatial_bounds = None
 
     @staticmethod
     def _array(variable):
@@ -296,6 +306,11 @@ class MeteorologyService:
             else 0.0
         )
 
+        self._elapsed_array = np.asarray(
+            elapsed, dtype=float
+        )
+
+
         self._time_info = {
             "count": len(data["times"]),
             "times": data["times"],
@@ -313,10 +328,8 @@ class MeteorologyService:
         return self._time_info
 
     def time_index_at_elapsed(self, elapsed_seconds):
-        info = self.time_information()
-        times = np.asarray(
-            info["elapsed_seconds"], dtype=float
-        )
+        self.load()
+        times = self._elapsed_array
 
         target = float(elapsed_seconds)
 
@@ -608,6 +621,9 @@ class MeteorologyService:
         axis = np.asarray(axis, dtype=float)
         target = float(target)
 
+        if USE_NUMBA and axis.ndim == 1 and axis.size >= 2:
+            return grid_bounds(axis, target)
+
         if axis[0] > axis[-1]:
             ordered = axis[::-1]
             reversed_axis = True
@@ -620,11 +636,13 @@ class MeteorologyService:
                 "Particle position is outside GFS domain."
             )
 
-        index = int(np.clip(
-            np.searchsorted(ordered, target) - 1,
+        index = max(
             0,
-            len(ordered) - 2
-        ))
+            min(
+                int(ordered.searchsorted(target)) - 1,
+                len(ordered) - 2
+            )
+        )
 
         fraction = (
             (target - ordered[index])
@@ -643,6 +661,23 @@ class MeteorologyService:
     def bilinear_profile(
         self, latitude, longitude, time_index=0
     ):
+        return self._bilinear_profile_selected(
+            latitude,
+            longitude,
+            time_index,
+            (
+                "u",
+                "v",
+                "temperature",
+                "geopotential",
+                "altitude",
+                "rh"
+            )
+        )
+
+    def _bilinear_profile_selected(
+        self, latitude, longitude, time_index, fields
+    ):
         data = self.load()
 
         time_index = int(time_index)
@@ -652,19 +687,51 @@ class MeteorologyService:
                 "Invalid meteorological time index."
             )
 
-        i0, i1, fy = self._bounds(
-            data["latitude"], latitude
+        spatial_key = (
+            float(latitude),
+            float(longitude)
         )
 
-        j0, j1, fx = self._bounds(
-            data["longitude"], longitude
-        )
+        if spatial_key == self._last_spatial_key:
+
+            i0, i1, fy, j0, j1, fx = (
+                self._last_spatial_bounds
+            )
+
+        else:
+
+            i0, i1, fy = self._bounds(
+                data["latitude"], latitude
+            )
+
+            j0, j1, fx = self._bounds(
+                data["longitude"], longitude
+            )
+
+            self._last_spatial_bounds = (
+                i0, i1, fy,
+                j0, j1, fx
+            )
+
+            self._last_spatial_key = spatial_key
 
         def interpolate(name):
             values = data[name]
 
             if values is None:
                 return None
+
+            if USE_NUMBA:
+                return bilinear_values(
+                    values,
+                    time_index,
+                    i0,
+                    i1,
+                    fy,
+                    j0,
+                    j1,
+                    fx
+                )
 
             q00 = values[time_index, :, i0, j0]
             q01 = values[time_index, :, i0, j1]
@@ -678,15 +745,14 @@ class MeteorologyService:
                 + fy * fx * q11
             )
 
-        return {
-            "pressure": data["pressure_level"],
-            "u": interpolate("u"),
-            "v": interpolate("v"),
-            "temperature": interpolate("temperature"),
-            "geopotential": interpolate("geopotential"),
-            "altitude": interpolate("altitude"),
-            "rh": interpolate("rh")
+        result = {
+            "pressure": data["pressure_level"]
         }
+
+        for name in fields:
+            result[name] = interpolate(name)
+
+        return result
 
     def bilinear_profile_at_elapsed(
         self, latitude, longitude, elapsed_seconds
@@ -702,7 +768,11 @@ class MeteorologyService:
                 "Time is outside meteorological coverage."
             )
 
-        upper = int(np.searchsorted(times, target, side="left"))
+        upper = int(
+            self._elapsed_array.searchsorted(
+                target, side="left"
+            )
+        )
 
         if times[upper] == target:
             return self.bilinear_profile(
@@ -880,7 +950,12 @@ class MeteorologyService:
 
     
     def wind_components_at_altitude(self, latitude, longitude, altitude, time_index=0):
-        profile = self.bilinear_profile(latitude, longitude, time_index)
+        profile = self._bilinear_profile_selected(
+            latitude,
+            longitude,
+            time_index,
+            ("u", "v", "altitude")
+        )
 
         z = np.asarray(profile["altitude"], dtype=float)
         u = np.asarray(profile["u"], dtype=float)
@@ -891,17 +966,23 @@ class MeteorologyService:
         if np.count_nonzero(valid) < 2:
             raise ValueError("GFS wind profile has fewer than two valid levels.")
 
-        z = z[valid]
-        u = u[valid]
-        v = v[valid]
+        if not np.all(valid):
+            z = z[valid]
+            u = u[valid]
+            v = v[valid]
 
-        order = np.argsort(z)
-        z = z[order]
-        u = u[order]
-        v = v[order]
+        if not np.all(z[1:] > z[:-1]):
 
-        if np.any(np.diff(z) <= 0):
-            raise ValueError("GFS altitude levels must be distinct.")
+            order = np.argsort(z)
+
+            z = z[order]
+            u = u[order]
+            v = v[order]
+
+            if np.any(np.diff(z) <= 0):
+                raise ValueError(
+                    "GFS altitude levels must be distinct."
+                )
 
         target = float(altitude)
 
@@ -925,6 +1006,7 @@ class MeteorologyService:
         }
 
     def wind_components_at_elapsed(self, latitude, longitude, altitude, elapsed_seconds):
+        self.load()
         times = self.time_information()["elapsed_seconds"]
         target = float(elapsed_seconds)
 
@@ -934,7 +1016,11 @@ class MeteorologyService:
         if target < times[0] or target > times[-1]:
             raise ValueError("Time is outside meteorological coverage.")
 
-        upper = int(np.searchsorted(times, target, side="left"))
+        upper = int(
+            self._elapsed_array.searchsorted(
+                target, side="left"
+            )
+        )
 
         if upper == 0:
             lower = upper = 0
@@ -1128,8 +1214,11 @@ class MeteorologyService:
         self, latitude, longitude,
         altitude, time_index=0
     ):
-        profile = self.bilinear_profile(
-            latitude, longitude, time_index
+        profile = self._bilinear_profile_selected(
+            latitude,
+            longitude,
+            time_index,
+            ("altitude", "rh")
         )
 
         if profile["rh"] is None:
@@ -1155,18 +1244,21 @@ class MeteorologyService:
                 "RH profile has fewer than two valid levels."
             )
 
-        z = z[valid]
-        rh = rh[valid]
+        if not np.all(valid):
+            z = z[valid]
+            rh = rh[valid]
 
-        order = np.argsort(z)
+        if not np.all(z[1:] > z[:-1]):
 
-        z = z[order]
-        rh = rh[order]
+            order = np.argsort(z)
 
-        if np.any(np.diff(z) <= 0):
-            raise ValueError(
-                "RH altitude levels must be distinct."
-            )
+            z = z[order]
+            rh = rh[order]
+
+            if np.any(np.diff(z) <= 0):
+                raise ValueError(
+                    "RH altitude levels must be distinct."
+                )
 
         target = float(altitude)
 
@@ -1191,10 +1283,8 @@ class MeteorologyService:
         self, latitude, longitude,
         altitude, elapsed_seconds
     ):
-        times = np.asarray(
-            self.time_information()["elapsed_seconds"],
-            dtype=float
-        )
+        self.load()
+        times = self._elapsed_array
 
         target = float(elapsed_seconds)
 
@@ -1209,8 +1299,8 @@ class MeteorologyService:
             )
 
         upper = int(
-            np.searchsorted(
-                times, target, side="left"
+            times.searchsorted(
+                target, side="left"
             )
         )
 
@@ -1257,3 +1347,6 @@ class MeteorologyService:
 
         self.data = None
         self._time_info = None
+        self._elapsed_array = None
+        self._last_spatial_key = None
+        self._last_spatial_bounds = None

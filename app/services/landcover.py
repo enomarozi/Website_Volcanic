@@ -114,20 +114,54 @@ class LandCoverService:
         return self._download_tile(tile)
 
     def _get_dataset(self, lat, lon):
-        path = self._get_tile(lat, lon)
-        if path is None:
-            return None
-        key = str(path)
+
+        tile = self._tile_name(lat, lon)
+        expected_path = self._tile_path(tile)
+        expected_key = str(expected_path)
+
         with self._lock:
-            if key not in self._dataset_cache:
-                try:
-                    dataset = rasterio.open(path)
-                    if dataset.crs is None or dataset.count < 1:
-                        dataset.close()
-                        raise ValueError(f"File TIFF tidak valid: {path}")
-                    self._dataset_cache[key] = dataset
-                except RasterioError as exc:
-                    raise IOError(f"Gagal membuka TIFF {path}: {exc}") from exc
+
+            cached = self._dataset_cache.get(expected_key)
+
+            if cached is not None:
+
+                if not cached.closed:
+                    return cached
+
+                self._dataset_cache.pop(expected_key, None)
+
+            path = self._get_tile(lat, lon)
+
+            if path is None:
+                return None
+
+            key = str(path)
+
+            cached = self._dataset_cache.get(key)
+
+            if cached is not None:
+
+                if not cached.closed:
+                    return cached
+
+                self._dataset_cache.pop(key, None)
+
+            try:
+
+                dataset = rasterio.open(path)
+
+                if dataset.crs is None or dataset.count < 1:
+                    dataset.close()
+                    raise ValueError(f"File TIFF tidak valid: {path}")
+
+                self._dataset_cache[key] = dataset
+
+            except RasterioError as exc:
+
+                raise IOError(
+                    f"Gagal membuka TIFF {path}: {exc}"
+                ) from exc
+
             return self._dataset_cache[key]
 
     def surface_at(self, lat, lon):

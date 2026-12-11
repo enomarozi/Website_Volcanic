@@ -67,5 +67,3 @@ class IMERGPrecipitationService:
             )
         return rain
 
-    def diagnostic(self):
-        pass

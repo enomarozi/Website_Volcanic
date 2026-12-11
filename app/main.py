@@ -3,12 +3,13 @@ from fastapi import FastAPI
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.database import Base, engine
-from app.models import (
-    User,
-    MeteorologyDataset,
-    Simulation,
-    SimulationResult,
-    Volcano
+# Import models for SQLAlchemy metadata registration.
+from app.models import (  # noqa: F401
+    User,  # noqa: F401
+    MeteorologyDataset,  # noqa: F401
+    Simulation,  # noqa: F401
+    SimulationResult,  # noqa: F401
+    Volcano,  # noqa: F401
 )
 
 from app.routers.auth import router as auth_router

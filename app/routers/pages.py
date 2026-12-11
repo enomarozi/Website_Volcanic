@@ -1,3 +1,4 @@
+from app.services.execution_timer import execution_timer, timed_call
 
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
@@ -9,7 +10,6 @@ import re
 import json
 import csv
 import math
-import shutil
 import io
 
 from datetime import datetime
@@ -29,8 +29,9 @@ from app.services.particle_simulation import ParticleSimulationService
 from app.services.particle import ParticleService
 from app.services.eruption import EruptionService
 from app.services.deposition import DepositionService
-from app.services.dispersion import DispersionService
+from app.services.dispersion_parallel import ParallelDispersionService
 from app.services.geojson import GeoJSONService
+from app.services.json_serializer import JSONSerializer
 from app.services.concentration import ConcentrationService
 from app.services.simulation import SimulationService
 from app.services.mass_balance import MassBalanceService
@@ -288,7 +289,7 @@ def get_simulation_service(
             rain_b=config.scavenging_b
         )
 
-        dispersion = DispersionService(
+        dispersion = ParallelDispersionService(
             particle_simulation=particle_simulation,
             meteorology=meteorology,
             deposition=deposition,
@@ -421,9 +422,6 @@ def build_result_display(result, config, dataset, info):
 
     total_mass = float(
         eruption.get("total_mass") or 0.0
-    )
-    deposited = float(
-        mass.get("deposited_mass_kg") or 0.0
     )
     airborne = float(
         mass.get("airborne_mass_kg") or 0.0
@@ -1534,6 +1532,7 @@ async def terrain_status(
 
 
 @router.post("/simulations/run", response_class=HTMLResponse)
+@execution_timer("Request total")
 async def run_simulation(
     request: Request,
     meteorology_dataset_id: int = Form(..., gt=0),
@@ -1722,47 +1721,7 @@ async def run_simulation(
             turbulence_params["timestep"]
         )
 
-        print("\n========== INPUT SIMULATION ==========")
-        print("Volcano          :", volcano)
-        print("Latitude         :", config.latitude)
-        print("Longitude        :", config.longitude)
-        print("Vent altitude    :", config.altitude)
-        print("Eruption height  :", config.eruption_height)
-        print("Eruption duration:", config.eruption_duration)
-        print("Simulation time  :", config.duration)
-        print("Timestep M6      :", effective_dt)
-        print("Particles        :", config.total_particles)
-        print("Time index       :", config.time_index)
-        print("Start time UTC   :", start_time)
-        print("Start elapsed    :", start_elapsed)
-        print("Rain source      :", config.precipitation_source.upper())
 
-        if config.precipitation_source == "dataset":
-            print("Rain dataset     :", dataset.name)
-            print(
-                "Rain rate at vent:",
-                surface_profile.get("precipitation_rate_mm_hour"),
-                "mm/jam"
-            )
-
-        elif config.precipitation_source == "imerg":
-            print("Rain dataset     : NASA GPM IMERG Late Run V07")
-            print("Rain resolution  : 0.1 degree")
-            print("Rain interval    : 1800 seconds")
-
-        else:
-            print(
-                "Rain rate        :",
-                config.precipitation_rate,
-                "mm/jam"
-            )
-        print("Scavenging A     :", config.scavenging_a)
-        print("Scavenging B     :", config.scavenging_b)
-        print("Ventilation rate :", config.ventilation_rate)
-        print("Mean PBL wind    :", config.mean_pbl_wind)
-        print("Convective vel.  :", config.convective_velocity)
-        print("Timestep factor  :", config.timestep_factor)
-        print("======================================\n")
 
         simulation = Simulation(
             user_id=user.id,
@@ -1788,7 +1747,7 @@ async def run_simulation(
         )
 
         db.add(simulation)
-        db.commit()
+        timed_call("Initial DB commit", db.commit)
         db.refresh(simulation)
 
         service = get_simulation_service(
@@ -1826,24 +1785,16 @@ async def run_simulation(
                 duration=config.duration
             )
 
-            imerg_precipitation.diagnostic()
 
             service.dispersion.imerg_precipitation = (
                 imerg_precipitation
             )
 
-            print(
-                "IMERG rain at vent:",
-                imerg_precipitation.rain_at_elapsed(
-                    latitude=config.latitude,
-                    longitude=config.longitude,
-                    elapsed_seconds=start_elapsed
-                ),
-                "mm/jam",
-                flush=True
-            )
+
 
         result = service.run(config)
+
+
 
         actual_dt = float(
             result["config"]["timestep"]
@@ -1877,19 +1828,6 @@ async def run_simulation(
             grid_deposited_mass=grid_deposited_mass
         )
 
-        print("\n========== MASS BALANCE TEST ==========")
-        print(f"Source mass         : {source_mass:.6f} kg")
-        print(f"Deposited mass      : {deposited_mass:.6f} kg")
-        print(f"Airborne mass       : {airborne_mass:.6f} kg")
-        print(f"Simulated mass      : {validation['simulated_mass']:.6f} kg")
-        print(f"Mass error          : {validation['error']:.12f} kg")
-        print(f"Relative error      : {validation['relative_error']:.12e}")
-        print(f"Grid deposited mass : {grid_deposited_mass:.6f} kg")
-        print(f"Grid mass error     : {validation['grid_mass_error']:.12f} kg")
-        print(f"Mass balance valid  : {validation['valid']}")
-        print(f"Grid balance valid  : {validation['grid_valid']}")
-        print(f"Overall valid       : {validation['valid_all']}")
-        print("=======================================\n")
 
         mass["validation"] = validation
         mass["valid"] = validation["valid"]
@@ -1944,7 +1882,9 @@ async def run_simulation(
             "meteorology_dataset": dataset.name
         }
 
-        result = build_result_display(
+        result = timed_call(
+            "Result preparation",
+            build_result_display,
             result, config, dataset, info
         )
 
@@ -2044,9 +1984,11 @@ async def run_simulation(
 
             path = output_dir / filename
 
-            path.write_text(
-                json.dumps(data, default=str),
-                encoding="utf-8"
+            timed_call(
+                f"Write {filename}",
+                JSONSerializer.write,
+                path,
+                data
             )
 
             saved_paths[key] = str(
@@ -2079,7 +2021,10 @@ async def run_simulation(
         simulation.status = "completed"
         simulation.completed_at = datetime.utcnow()
 
-        db.commit()
+
+        timed_call("Final DB commit", db.commit)
+
+
 
     except Exception as exc:
         db.rollback()

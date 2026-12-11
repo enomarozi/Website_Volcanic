@@ -195,6 +195,233 @@ class GeoJSONService:
 
         return self._collection(features)
 
+    def build_particle_collections(self, dispersion):
+
+
+
+        trajectories = []
+        points = []
+        depositions = []
+
+        validate = self._validate_coordinate
+        feature = self._feature
+        collection = self._collection
+        particle_class = self._particle_class
+        colors = self.PARTICLE_COLORS
+
+
+        for particle in dispersion.get("trajectories", []):
+
+            states = particle.get("trajectory", [])
+            deposition = particle.get("deposition")
+
+            if not states and not deposition:
+                continue
+
+            pid = particle.get(
+                "particle_id",
+                particle.get("id")
+            )
+
+            cls = particle_class(particle)
+
+            color = colors.get(
+                cls,
+                "#6c757d"
+            )
+
+            # ======================================
+            # TRAJECTORY AND FINAL POINT
+            # ======================================
+
+            if states:
+
+                radius = float(
+                    particle.get("radius", 0.0)
+                )
+
+                radius_um = radius * 1e6
+
+                mass = float(
+                    particle.get("mass", 0.0)
+                )
+
+                deposited = (
+                    particle.get("status") == "deposited"
+                )
+
+                if len(states) >= 2:
+
+                    coords = []
+
+                    for state in states:
+
+                        lon, lat = validate(
+                            state["longitude"],
+                            state["latitude"]
+                        )
+
+                        coords.append([
+                            lon,
+                            lat,
+                            max(
+                                0.0,
+                                float(state.get("altitude", 0.0))
+                            )
+                        ])
+
+
+                    trajectories.append(feature(
+                        {
+                            "type": "LineString",
+                            "coordinates": coords
+                        },
+                        {
+                            "particle_id": pid,
+                            "particle_class": cls,
+                            "color": color,
+                            "mass": mass,
+                            "radius": radius,
+                            "radius_um": radius_um,
+                            "settling_velocity": float(
+                                particle.get(
+                                    "settling_velocity", 0.0
+                                )
+                            ),
+                            "deposited": deposited
+                        }
+                    ))
+
+                    # Reuse the validated final coordinate.
+                    lon, lat, altitude = coords[-1]
+
+                else:
+
+                    state = states[-1]
+
+                    lon, lat = validate(
+                        state["longitude"],
+                        state["latitude"]
+                    )
+
+                    altitude = max(
+                        0.0,
+                        float(state.get("altitude", 0.0))
+                    )
+
+
+
+                state = states[-1]
+
+                points.append(feature(
+                    {
+                        "type": "Point",
+                        "coordinates": [
+                            lon,
+                            lat,
+                            altitude
+                        ]
+                    },
+                    {
+                        "particle_id": pid,
+                        "particle_class": cls,
+                        "color": color,
+                        "radius": radius,
+                        "radius_um": radius_um,
+                        "time": float(
+                            state.get("time", 0.0)
+                        ),
+                        "time_index": int(
+                            state.get("time_index", 0)
+                        ),
+                        "altitude": altitude,
+                        "mass": mass,
+                        "deposited": deposited,
+                        "u": float(state.get("u", 0.0)),
+                        "v": float(state.get("v", 0.0))
+                    }
+                ))
+
+
+            # ======================================
+            # DEPOSITION
+            # ======================================
+
+            if deposition:
+
+                lon, lat = validate(
+                    deposition["longitude"],
+                    deposition["latitude"]
+                )
+
+                altitude = max(
+                    0.0,
+                    float(
+                        deposition.get("altitude", 0.0)
+                    )
+                )
+
+
+                depositions.append(feature(
+                    {
+                        "type": "Point",
+                        "coordinates": [
+                            lon,
+                            lat,
+                            altitude
+                        ]
+                    },
+                    {
+                        "particle_id": pid,
+                        "particle_class": cls,
+                        "color": color,
+                        "mass": float(
+                            deposition.get(
+                                "mass",
+                                particle.get("mass", 0.0)
+                            )
+                        ),
+                        "altitude": altitude,
+                        "time": float(
+                            deposition.get("time", 0.0)
+                        ),
+                        "mechanism": deposition.get(
+                            "mechanism"
+                        ),
+                        "dry_probability": float(
+                            deposition.get(
+                                "dry_probability", 0.0
+                            )
+                        ),
+                        "wet_probability": float(
+                            deposition.get(
+                                "wet_probability", 0.0
+                            )
+                        ),
+                        "total_probability": float(
+                            deposition.get(
+                                "total_probability",
+                                deposition.get(
+                                    "probability", 0.0
+                                )
+                            )
+                        ),
+                        "deposited_fraction": 1.0
+                    }
+                ))
+
+
+        result = (
+            collection(trajectories),
+            collection(points),
+            collection(depositions)
+        )
+
+
+
+        return result
+
+
     def grid_to_feature_collection(self, grid_result):
         if not isinstance(grid_result, dict):
             raise TypeError(

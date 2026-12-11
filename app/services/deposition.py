@@ -164,6 +164,9 @@ class DepositionService:
         )
         if rain < 0:
             raise ValueError("Rain rate tidak boleh negatif.")
+        return self._scavenging_coefficient_validated(rain, rh)
+
+    def _scavenging_coefficient_validated(self, rain, rh):
         if rain == 0:
             return 0.0
         if rh is None:
@@ -220,7 +223,7 @@ class DepositionService:
         if altitude < 0 or vs < 0 or rain < 0:
             raise ValueError("Parameter deposisi tidak valid.")
 
-        wet_rate = self.scavenging_coefficient(rain, rh)
+        wet_rate = self._scavenging_coefficient_validated(rain, rh)
         dry_rate = 0.0
         vd = 0.0
         ra = None
@@ -246,10 +249,13 @@ class DepositionService:
                 friction_velocity=u_star,
                 roughness_length=z0
             )
-            rs = self.surface_resistance(
-                vs,
-                friction_velocity=u_star
-            )["resistance"]
+            if self.surface_resistance_value is not None:
+                rs = self.surface_resistance_value
+            else:
+                rs = self.surface_resistance(
+                    vs,
+                    friction_velocity=u_star
+                )["resistance"]
             vd = self.dry_deposition_velocity(vs, ra, rs)
             dry_rate = vd / self.layer_height
 

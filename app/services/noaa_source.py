@@ -454,10 +454,8 @@ def _accumulation_steps(grib: Path) -> dict:
                 variable = None
                 if short in {'tp', 'apcp'} or 'total precipitation' in name:
                     variable = 'tp'
-                    expected = 'accum'
                 elif short in {'shtfl', 'sshf'} or 'sensible heat flux' in name:
                     variable = 'sshf'
-                    expected = 'avg'
                 if variable is None:
                     continue
                 if kind not in ({'accum'} if variable == 'tp' else {'avg', 'average'}):

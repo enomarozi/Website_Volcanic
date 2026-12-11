@@ -1,5 +1,4 @@
 import math
-import time
 
 class DispersionService:
 
@@ -12,18 +11,11 @@ class DispersionService:
         self.landcover = landcover
         self.terrain = terrain
         self.imerg_precipitation = None
-        self._perf = None
 
     def _terrain_elevation(self, lat, lon):
         if self.terrain is None:
             raise RuntimeError('TerrainService belum dikonfigurasi.')
-        start = time.perf_counter()
-        try:
-            result = self.terrain.elevation_at(lat, lon)
-        finally:
-            if self._perf is not None:
-                self._perf['terrain_time'] += time.perf_counter() - start
-                self._perf['terrain_calls'] += 1
+        result = self.terrain.elevation_at(lat, lon)
         elevation = float(result['elevation'])
         if not math.isfinite(elevation):
             raise ValueError('Elevasi DEM tidak valid.')
@@ -66,13 +58,7 @@ class DispersionService:
             if isinstance(surface, dict):
                 result.update(surface)
         if include_landcover and self.landcover:
-            start = time.perf_counter()
-            try:
-                result.update(self.landcover.surface_at(lat, lon))
-            finally:
-                if self._perf is not None:
-                    self._perf['landcover_time'] += time.perf_counter() - start
-                    self._perf['landcover_calls'] += 1
+            result.update(self.landcover.surface_at(lat, lon))
         return result
 
     def _rain_and_humidity(self, conditions, latitude, longitude, altitude, elapsed_seconds):
@@ -102,15 +88,8 @@ class DispersionService:
     def _record(self, p, lat, lon, alt, elapsed, mechanism, probability=1.0, pdry=0.0, pwet=0.0, **extra):
         return {'particle_id': p.get('particle_id', p.get('id')), 'particle_class': p.get('particle_class', p.get('class')), 'radius': float(p['radius']), 'latitude': float(lat), 'longitude': float(lon), 'altitude': float(alt), 'time': float(elapsed), 'mass': float(p.get('mass', 0.0)), 'mechanism': mechanism, 'probability': float(probability), 'dry_probability': float(pdry), 'wet_probability': float(pwet), 'total_probability': float(probability), 'pdry': float(pdry), 'pwet': float(pwet), 'vd': float(extra.pop('vd', p.get('settling_velocity', 0.0))), **extra}
 
-    def _print_performance(self, total_particles, steps):
-        perf = self._perf
-        if perf is None:
-            return
-        elapsed = time.perf_counter() - perf['start']
-        if self.surface_meteorology:
-            cache = self.surface_meteorology._surface_profile_cached.cache_info()
 
-    def simulate(self, particles, duration, dt=None, start_time_index=0, start_elapsed_seconds=None):
+    def simulate(self, particles, duration, dt=None, start_time_index=0, start_elapsed_seconds=None, particle_rng_factory=None):
         if self.terrain is None:
             raise RuntimeError('TerrainService wajib tersedia.')
         if not particles:
@@ -130,12 +109,19 @@ class DispersionService:
             raise ValueError('Waktu mulai simulasi di luar cakupan meteorologi.')
         if start_time + duration > float(times[-1]):
             raise ValueError('Durasi simulasi melewati cakupan meteorologi.')
-        rng = self.particle_simulation.rng
+        original_rng = self.particle_simulation.rng
+        rng = original_rng
         steps = math.ceil(duration / dt)
         trajectories = []
-        self._perf = {'start': time.perf_counter(), 'transport_iterations': 0, 'deposition_substeps': 0, 'dem_crossing_calls': 0, 'dem_crossing_time': 0.0, 'terrain_calls': 0, 'terrain_time': 0.0, 'surface_calls': 0, 'surface_time': 0.0, 'landcover_calls': 0, 'landcover_time': 0.0, 'particle_step_calls': 0, 'particle_step_time': 0.0, 'event_rate_calls': 0, 'event_rate_time': 0.0, 'deposition_loop_time': 0.0}
         try:
             for particle_index, p in enumerate(particles, start=1):
+
+                if particle_rng_factory is not None:
+                    rng = particle_rng_factory(
+                        particle_index - 1
+                    )
+                    self.particle_simulation.rng = rng
+
                 lat = float(p['latitude'])
                 lon = float(p['longitude'])
                 alt = float(p['altitude'])
@@ -154,30 +140,27 @@ class DispersionService:
                 hazard_threshold = -math.log1p(-float(rng.random())) if self.deposition else None
                 initial_time_index = self.meteorology.time_index_at_elapsed(start_time + elapsed)
                 trajectory = [{'time': elapsed, 'latitude': lat, 'longitude': lon, 'altitude': alt, 'u': 0.0, 'v': 0.0, 'vertical': 0.0, 'time_index': initial_time_index}]
+                if params:
+                    mixing_height = float(params['mixing_height'])
+                    base_sigma = float(params['sigma_u'])
+                    tau = float(params['tau_l'])
+
                 while elapsed < duration - 1e-09:
-                    self._perf['transport_iterations'] += 1
                     next_boundary = min(duration, (math.floor((elapsed + 1e-09) / dt) + 1) * dt)
                     step_dt = min(duration - elapsed, next_boundary - elapsed)
                     if step_dt <= 1e-09:
                         step_dt = min(dt, duration - elapsed)
                     wind_time = start_time + elapsed
                     if params:
-                        mixing_height = float(params['mixing_height'])
                         height_agl = max(0.0, alt - ground)
-                        sigma = float(params['sigma_u'])
-                        tau = float(params['tau_l'])
+                        sigma = base_sigma
                         if height_agl > mixing_height:
                             sigma *= math.exp(-(height_agl - mixing_height) / mixing_height)
-                        fluct = [self.turbulence.langevin_velocity(fluct[i], sigma, tau, step_dt, rng) for i in range(3)]
+                        fluct = self.turbulence.langevin_components(fluct, sigma, tau, step_dt, rng)
                     start_lat = lat
                     start_lon = lon
                     start_alt = alt
-                    started = time.perf_counter()
-                    try:
-                        state = self.particle_simulation.step(latitude=start_lat, longitude=start_lon, altitude=start_alt, dt=step_dt, time_index=float(wind_time), settling_velocity=settling, turbulence_velocity=fluct)
-                    finally:
-                        self._perf['particle_step_time'] += time.perf_counter() - started
-                        self._perf['particle_step_calls'] += 1
+                    state = self.particle_simulation.step(latitude=start_lat, longitude=start_lon, altitude=start_alt, dt=step_dt, time_index=float(wind_time), settling_velocity=settling, turbulence_velocity=fluct)
                     lat = float(state['latitude'])
                     lon = float(state['longitude'])
                     alt = float(state['altitude'])
@@ -188,66 +171,51 @@ class DispersionService:
                         status = 'deposited'
                         deposition = self._record(p, lat, lon, alt, end_time, 'gravitational', vd=settling)
                     elif self.deposition:
-                        deposition_start = time.perf_counter()
-                        try:
-                            height_agl = max(0.0, alt - ground)
-                            near_surface = height_agl <= self.deposition.layer_height
-                            started = time.perf_counter()
-                            try:
-                                conditions = self._surface_conditions(lat, lon, alt, self.meteorology.time_index_at_elapsed(start_time + end_time), elapsed_seconds=start_time + end_time, include_landcover=near_surface)
-                            finally:
-                                self._perf['surface_time'] += time.perf_counter() - started
-                                self._perf['surface_calls'] += 1
-                            rain, rh = self._rain_and_humidity(conditions=conditions, latitude=lat, longitude=lon, altitude=alt, elapsed_seconds=start_time + end_time)
-                            friction = None
-                            roughness = None
-                            if near_surface:
-                                friction = self._number(conditions.get('friction_velocity'), 'Friction velocity', minimum=0.0)
-                                if friction <= 0:
-                                    raise ValueError('Friction velocity harus positif.')
-                                roughness = conditions.get('roughness_length')
-                                if self.landcover and roughness is None:
-                                    raise ValueError('Roughness ESA tidak tersedia.')
-                            started = time.perf_counter()
-                            try:
-                                rates = self.deposition.event_rates(particle=p, altitude=height_agl, friction_velocity=friction, roughness_length=roughness, rain_rate=rain, rh=rh)
-                            finally:
-                                self._perf['event_rate_time'] += time.perf_counter() - started
-                                self._perf['event_rate_calls'] += 1
-                            dry_rate = float(rates['dry_rate'])
-                            wet_rate = float(rates['wet_rate'])
-                            total_rate = dry_rate + wet_rate
-                            if not all((math.isfinite(x) and x >= 0 for x in (dry_rate, wet_rate))):
-                                raise ValueError('Laju deposisi tidak valid.')
-                            previous_hazard = hazard_accum
-                            hazard_accum += total_rate * step_dt
-                            self._perf['deposition_substeps'] += 1
-                            if total_rate > 0 and hazard_accum >= hazard_threshold:
-                                event_dt = min(step_dt, max(0.0, (hazard_threshold - previous_hazard) / total_rate))
-                                mechanism = 'wet' if float(rng.random()) < wet_rate / total_rate else 'dry'
-                                if event_dt > 0:
-                                    started = time.perf_counter()
-                                    try:
-                                        event_state = self.particle_simulation.step(latitude=start_lat, longitude=start_lon, altitude=start_alt, dt=event_dt, time_index=float(wind_time), settling_velocity=settling, turbulence_velocity=fluct)
-                                    finally:
-                                        self._perf['particle_step_time'] += time.perf_counter() - started
-                                        self._perf['particle_step_calls'] += 1
-                                    lat = float(event_state['latitude'])
-                                    lon = float(event_state['longitude'])
-                                    alt = float(event_state['altitude'])
-                                    state = event_state
-                                else:
-                                    lat = start_lat
-                                    lon = start_lon
-                                    alt = start_alt
-                                ground = self._terrain_elevation(lat, lon)
-                                end_time = elapsed + event_dt
-                                status = 'deposited'
-                                dry_hazard = dry_rate * event_dt
-                                wet_hazard = wet_rate * event_dt
-                                deposition = self._record(p, lat, lon, alt, end_time, mechanism, probability=-math.expm1(-hazard_threshold), pdry=-math.expm1(-dry_hazard), pwet=-math.expm1(-wet_hazard), vd=rates['vd'], ra=rates['ra'], rs=rates['rs'], relative_humidity=rh, relative_humidity_source='upper_air' if rh is not None else None, rain_rate_mm_hour=rain, precipitation_source=self.precipitation_source, scavenging_type=self.deposition.scavenging_type(rh) if rain > 0 else None, scavenging_coefficient=wet_rate, friction_velocity=rates['friction_velocity'], roughness_length=rates['roughness_length'], landcover_class=conditions.get('landcover_class'), landcover_name=conditions.get('landcover_name'), landcover_tile=conditions.get('landcover_tile'))
-                        finally:
-                            self._perf['deposition_loop_time'] += time.perf_counter() - deposition_start
+                        height_agl = max(0.0, alt - ground)
+                        near_surface = height_agl <= self.deposition.layer_height
+                        conditions = self._surface_conditions(lat, lon, alt, self.meteorology.time_index_at_elapsed(start_time + end_time), elapsed_seconds=start_time + end_time, include_landcover=near_surface)
+                        rain, rh = self._rain_and_humidity(conditions=conditions, latitude=lat, longitude=lon, altitude=alt, elapsed_seconds=start_time + end_time)
+                        friction = None
+                        roughness = None
+                        if near_surface:
+                            friction = self._number(conditions.get('friction_velocity'), 'Friction velocity', minimum=0.0)
+                            if friction <= 0:
+                                raise ValueError('Friction velocity harus positif.')
+                            roughness = conditions.get('roughness_length')
+                            if self.landcover and roughness is None:
+                                raise ValueError('Roughness ESA tidak tersedia.')
+                        rates = self.deposition.event_rates(particle=p, altitude=height_agl, friction_velocity=friction, roughness_length=roughness, rain_rate=rain, rh=rh)
+                        dry_rate = float(rates['dry_rate'])
+                        wet_rate = float(rates['wet_rate'])
+                        total_rate = dry_rate + wet_rate
+                        if not (
+                            math.isfinite(dry_rate)
+                            and dry_rate >= 0
+                            and math.isfinite(wet_rate)
+                            and wet_rate >= 0
+                        ):
+                            raise ValueError('Laju deposisi tidak valid.')
+                        previous_hazard = hazard_accum
+                        hazard_accum += total_rate * step_dt
+                        if total_rate > 0 and hazard_accum >= hazard_threshold:
+                            event_dt = min(step_dt, max(0.0, (hazard_threshold - previous_hazard) / total_rate))
+                            mechanism = 'wet' if float(rng.random()) < wet_rate / total_rate else 'dry'
+                            if event_dt > 0:
+                                event_state = self.particle_simulation.step(latitude=start_lat, longitude=start_lon, altitude=start_alt, dt=event_dt, time_index=float(wind_time), settling_velocity=settling, turbulence_velocity=fluct)
+                                lat = float(event_state['latitude'])
+                                lon = float(event_state['longitude'])
+                                alt = float(event_state['altitude'])
+                                state = event_state
+                            else:
+                                lat = start_lat
+                                lon = start_lon
+                                alt = start_alt
+                            ground = self._terrain_elevation(lat, lon)
+                            end_time = elapsed + event_dt
+                            status = 'deposited'
+                            dry_hazard = dry_rate * event_dt
+                            wet_hazard = wet_rate * event_dt
+                            deposition = self._record(p, lat, lon, alt, end_time, mechanism, probability=-math.expm1(-hazard_threshold), pdry=-math.expm1(-dry_hazard), pwet=-math.expm1(-wet_hazard), vd=rates['vd'], ra=rates['ra'], rs=rates['rs'], relative_humidity=rh, relative_humidity_source='upper_air' if rh is not None else None, rain_rate_mm_hour=rain, precipitation_source=self.precipitation_source, scavenging_type=self.deposition.scavenging_type(rh) if rain > 0 else None, scavenging_coefficient=wet_rate, friction_velocity=rates['friction_velocity'], roughness_length=rates['roughness_length'], landcover_class=conditions.get('landcover_class'), landcover_name=conditions.get('landcover_name'), landcover_tile=conditions.get('landcover_tile'))
                     elapsed = end_time if status == 'deposited' else min(duration, elapsed + step_dt)
                     trajectory.append({'time': elapsed, 'latitude': lat, 'longitude': lon, 'altitude': alt, 'u': state['u'], 'v': state['v'], 'vertical': state['vertical'], 'time_index': self.meteorology.time_index_at_elapsed(start_time + elapsed)})
                     if status == 'deposited':
@@ -255,5 +223,4 @@ class DispersionService:
                 trajectories.append({**p, 'trajectory': trajectory, 'status': status, 'deposition': deposition})
             return {'particle_count': len(trajectories), 'total_particles': len(trajectories), 'duration': duration, 'dt': dt, 'steps': steps, 'start_time_index': start_time_index, 'start_elapsed_seconds': start_time, 'end_elapsed_seconds': start_time + duration, 'trajectories': trajectories, 'meteorology': info}
         finally:
-            self._print_performance(len(particles), steps)
-            self._perf = None
+            self.particle_simulation.rng = original_rng
